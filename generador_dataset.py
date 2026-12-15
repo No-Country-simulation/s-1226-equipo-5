@@ -1,293 +1,207 @@
 """
 Generador de Dataset de Prueba para AI Financial Agent
-Genera 250 registros distribuidos entre operaciones del sistema y extracto bancario
-Incluye casos de borde: coincidencias exactas, diferencias, duplicados, sin correspondencia, etc.
+======================================================
+Cubre los 7 estados del motor de conciliación (PDF AI_Financial_Agent_mary,
+sección "Dificultad para realizar seguimiento"):
+  1. Conciliada  2. Sin correspondencia  3. Duplicada
+  4. Diferencia de importe  5. Diferencia de fecha
+  6. Incompleta  7. Pendiente de revisión
+
+Stack: pandas, numpy, faker. Semilla fija → reproducible.
 """
 
 import pandas as pd
 import numpy as np
 from faker import Faker
 from datetime import datetime, timedelta
-import random
 
-# Inicializar Faker para datos realistas
-fake = Faker('es_MX')  # Configurado para México (mercado principal)
-Faker.seed(42)  # Semilla para reproducibilidad
+fake = Faker('es_MX')
+Faker.seed(42)
 np.random.seed(42)
-random.seed(42)
+
+TOTAL_OPERACIONES = 150
+TOTAL_PAGOS = 100
 
 # ============================================================================
-# CONFIGURACIÓN DE CANTIDADES
+# HELPERS
 # ============================================================================
-TOTAL_OPERACIONES = 150  # Facturas/ventas registradas en el sistema
-TOTAL_PAGOS = 100        # Pagos recibidos en el extracto bancario
-# Total: 250 registros
+def fecha_aleatoria(dias_min=1, dias_max=90):
+    base = datetime(2026, 12, 16)
+    return base - timedelta(days=int(np.random.randint(dias_min, dias_max)))
+
+def importe_aleatorio(minimo=1000, maximo=500000):
+    return round(float(np.random.uniform(minimo, maximo)), 2)
+
+def banco_aleatorio():
+    return str(np.random.choice(['BBVA', 'Banorte', 'Santander', 'Banamex', 'HSBC']))
+
+def descripcion_aleatoria():
+    productos = ['Material de construcción', 'Herramientas eléctricas',
+                 'Tornillería y fijaciones', 'Pinturas y acabados',
+                 'Material eléctrico', 'Plomería', 'Ferretería general']
+    return str(np.random.choice(productos))
 
 # ============================================================================
-# GENERACIÓN DE OPERACIONES DEL SISTEMA
+# OPERACIONES (ERP) — sin columna estado: el motor lo deriva al comparar
 # ============================================================================
 def generar_operaciones():
-    """
-    Genera operaciones (facturas/ventas) del sistema con diferentes estados
-    """
-    operaciones = []
-    
-    # Generar fechas aleatorias en los últimos 90 días
-    fecha_base = datetime.now()
-    
+    ops = []
     for i in range(1, TOTAL_OPERACIONES + 1):
-        # ID único de operación
-        id_operacion = f"OP-{i:05d}"
-        
-        # Fecha aleatoria (últimos 90 días)
-        dias_atras = random.randint(1, 90)
-        fecha = fecha_base - timedelta(days=dias_atras)
-        
-        # Importe aleatorio (entre $1,000 y $500,000 MXN)
-        importe = round(random.uniform(1000, 500000), 2)
-        
-        # Cliente ficticio
-        cliente = fake.company()
-        
-        # Referencia (número de factura)
-        referencia = f"FACT-{i:04d}"
-        
-        # Estado inicial
-        estados = ['PENDIENTE', 'PARCIAL', 'CONCILIADA', 'VENCIDA']
-        estado = random.choice(estados)
-        
-        # Descripción del producto/servicio
-        productos = [
-            'Material de construcción',
-            'Herramientas eléctricas',
-            'Tornillería y fijaciones',
-            'Pinturas y acabados',
-            'Material eléctrico',
-            'Plomería',
-            'Ferretería general'
-        ]
-        descripcion = random.choice(productos)
-        
-        operaciones.append({
-            'id_operacion': id_operacion,
-            'fecha': fecha.strftime('%Y-%m-%d'),
-            'cliente': cliente,
-            'importe': importe,
-            'referencia': referencia,
-            'descripcion': descripcion,
-            'estado': estado
+        ops.append({
+            'id_operacion': f"OP-{i:05d}",
+            'fecha': fecha_aleatoria().strftime('%Y-%m-%d'),
+            'cliente': fake.company(),
+            'importe': importe_aleatorio(),
+            'referencia': f"FACT-{i:04d}",
+            'descripcion': descripcion_aleatoria(),
         })
-    
-    return pd.DataFrame(operaciones)
+    return pd.DataFrame(ops)
 
 # ============================================================================
-# GENERACIÓN DE PAGOS BANCARIOS
+# PAGOS (extracto) — distribución determinística de los 7 estados
 # ============================================================================
-def generar_pagos(operaciones_df):
-    """
-    Genera pagos bancarios con diferentes escenarios:
-    - Coincidencias exactas
-    - Diferencias de centavos
-    - Diferencias de fechas
-    - Pagos duplicados
-    - Pagos sin correspondencia
-    - Referencias con errores tipográficos
-    - Pagos parciales
-    """
+def generar_pagos(ops_df):
     pagos = []
-    fecha_base = datetime.now()
-    
-    # Contadores para distribución de casos
-    idx_op = 0
-    casos_generados = {
-        'exactos': 0,
-        'diferencia_centavos': 0,
-        'diferencia_fecha': 0,
-        'duplicados': 0,
-        'sin_correspondencia': 0,
-        'referencia_incompleta': 0,
-        'pago_parcial': 0
-    }
-    
-    # Distribución aproximada de casos (ajustable)
-    # 40% coincidencias exactas
-    # 15% diferencias de centavos
-    # 10% diferencias de fecha
-    # 5% duplicados
-    # 15% sin correspondencia
-    # 10% referencias incompletas
-    # 5% pagos parciales
-    
-    for i in range(1, TOTAL_PAGOS + 1):
-        # ID único de pago
-        id_pago = f"PAG-{i:05d}"
-        
-        # Fecha aleatoria (últimos 90 días)
-        dias_atras = random.randint(1, 90)
-        fecha = fecha_base - timedelta(days=dias_atras)
-        
-        # Banco ficticio
-        bancos = ['BBVA', 'Banorte', 'Santander', 'Banamex', 'HSBC', 'Scotiabank']
-        banco = random.choice(bancos)
-        
-        # Determinar tipo de caso
-        caso = random.choices(
-            ['exacto', 'centavos', 'fecha', 'duplicado', 'sin_corr', 'ref_incompleta', 'parcial'],
-            weights=[40, 15, 10, 5, 15, 10, 5],
-            k=1
-        )[0]
-        
-        if caso == 'exacto' and idx_op < len(operaciones_df):
-            # Coincidencia exacta con una operación
-            op = operaciones_df.iloc[idx_op]
-            importe = op['importe']
-            referencia = op['referencia']
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(1, 5))
-            casos_generados['exactos'] += 1
-            idx_op += 1
-            
-        elif caso == 'centavos' and idx_op < len(operaciones_df):
-            # Diferencia de centavos (para probar IA)
-            op = operaciones_df.iloc[idx_op]
-            importe = round(op['importe'] + random.uniform(-0.99, 0.99), 2)
-            referencia = op['referencia']
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(1, 5))
-            casos_generados['diferencia_centavos'] += 1
-            idx_op += 1
-            
-        elif caso == 'fecha' and idx_op < len(operaciones_df):
-            # Diferencia de fecha (pago fuera de rango esperado)
-            op = operaciones_df.iloc[idx_op]
-            importe = op['importe']
-            referencia = op['referencia']
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(10, 30))
-            casos_generados['diferencia_fecha'] += 1
-            idx_op += 1
-            
-        elif caso == 'duplicado' and idx_op < len(operaciones_df):
-            # Pago duplicado (mismo importe y referencia)
-            op = operaciones_df.iloc[idx_op]
-            importe = op['importe']
-            referencia = op['referencia']
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(1, 2))
-            casos_generados['duplicados'] += 1
-            # No incrementar idx_op para permitir otro duplicado
-            
-        elif caso == 'sin_corr':
-            # Pago sin correspondencia (no hay operación que coincida)
-            importe = round(random.uniform(5000, 100000), 2)
-            referencia = f"REF-{random.randint(10000, 99999)}"
-            casos_generados['sin_correspondencia'] += 1
-            
-        elif caso == 'ref_incompleta' and idx_op < len(operaciones_df):
-            # Referencia con errores tipográficos o incompleta
-            op = operaciones_df.iloc[idx_op]
-            importe = op['importe']
-            # Simular errores en la referencia
-            errores = [
-                op['referencia'].replace('FACT', 'FC'),  # Abreviación
-                op['referencia'][:-2],  # Incompleta
-                f"FACTURA {op['referencia'].split('-')[1]}",  # Formato diferente
-                op['referencia'].lower()  # Minúsculas
-            ]
-            referencia = random.choice(errores)
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(1, 5))
-            casos_generados['referencia_incompleta'] += 1
-            idx_op += 1
-            
-        elif caso == 'parcial' and idx_op < len(operaciones_df):
-            # Pago parcial (solo cubre parte del importe)
-            op = operaciones_df.iloc[idx_op]
-            importe = round(op['importe'] * random.uniform(0.3, 0.7), 2)
-            referencia = op['referencia']
-            fecha = datetime.strptime(op['fecha'], '%Y-%m-%d') + timedelta(days=random.randint(1, 5))
-            casos_generados['pago_parcial'] += 1
-            idx_op += 1
-            
-        else:
-            # Fallback: pago sin correspondencia
-            importe = round(random.uniform(5000, 100000), 2)
-            referencia = f"REF-{random.randint(10000, 99999)}"
-            casos_generados['sin_correspondencia'] += 1
-        
-        # Concepto del pago (simula referencia bancaria)
-        conceptos = [
-            f"PAGO {referencia}",
-            f"TRANSFERENCIA {referencia}",
-            f"DEP {referencia}",
-            referencia,
-            f"PAGO FACTURA {referencia.split('-')[1] if '-' in referencia else referencia}"
-        ]
-        concepto = random.choice(conceptos)
-        
+    idx = 0
+
+    # 1. CONCILIADA (40) — referencia, importe y fecha idénticos
+    for _ in range(40):
+        op = ops_df.iloc[idx]
         pagos.append({
-            'id_pago': id_pago,
-            'fecha': fecha.strftime('%Y-%m-%d'),
-            'banco': banco,
-            'importe': importe,
-            'referencia': referencia,
-            'concepto': concepto,
-            'tipo_movimiento': 'ABONO'
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': op['fecha'],
+            'banco': banco_aleatorio(),
+            'importe_pagado': op['importe'],
+            'referencia_pago': op['referencia'],
+            'concepto': f"PAGO FACTURA {op['referencia'].split('-')[1]}",
+            'tipo_movimiento': 'ABONO',
         })
-    
-    print("\n" + "="*70)
-    print("DISTRIBUCIÓN DE CASOS GENERADOS EN PAGOS BANCARIOS")
-    print("="*70)
-    for caso, cantidad in casos_generados.items():
-        print(f"{caso.replace('_', ' ').title():30s}: {cantidad:3d} registros")
-    print("="*70)
-    
+        idx += 1
+
+    # 2. SIN CORRESPONDENCIA (15) — referencia inexistente en el sistema
+    for _ in range(15):
+        pagos.append({
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': fecha_aleatoria().strftime('%Y-%m-%d'),
+            'banco': banco_aleatorio(),
+            'importe_pagado': importe_aleatorio(5000, 200000),
+            'referencia_pago': f"FACT-{9000 + len(pagos):04d}",
+            'concepto': 'TRANSFERENCIA RECIBIDA',
+            'tipo_movimiento': 'ABONO',
+        })
+
+    # 3. DUPLICADA (10 = 5 refs × 2 pagos)
+    for _ in range(5):
+        op = ops_df.iloc[idx]
+        for dup in range(2):
+            pagos.append({
+                'id_pago': f"PAG-{len(pagos)+1:05d}",
+                'fecha_pago': (datetime.strptime(op['fecha'], '%Y-%m-%d')
+                               + timedelta(days=dup)).strftime('%Y-%m-%d'),
+                'banco': banco_aleatorio(),
+                'importe_pagado': op['importe'],
+                'referencia_pago': op['referencia'],
+                'concepto': f"PAGO DUPLICADO {op['referencia'].split('-')[1]}",
+                'tipo_movimiento': 'ABONO',
+            })
+        idx += 1
+
+    # 4. DIFERENCIA DE IMPORTE (10) — misma ref, monto ±5-15%
+    for _ in range(10):
+        op = ops_df.iloc[idx]
+        variacion = float(np.random.uniform(0.05, 0.15)) * int(np.random.choice([-1, 1]))
+        pagos.append({
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': op['fecha'],
+            'banco': banco_aleatorio(),
+            'importe_pagado': round(op['importe'] * (1 + variacion), 2),
+            'referencia_pago': op['referencia'],
+            'concepto': f"PAGO CON DIFERENCIA {op['referencia'].split('-')[1]}",
+            'tipo_movimiento': 'ABONO',
+        })
+        idx += 1
+
+    # 5. DIFERENCIA DE FECHA (10) — misma ref, fecha ±3-10 días
+    for _ in range(10):
+        op = ops_df.iloc[idx]
+        dias_diff = int(np.random.randint(3, 11)) * int(np.random.choice([-1, 1]))
+        fecha_pago = (datetime.strptime(op['fecha'], '%Y-%m-%d')
+                      + timedelta(days=dias_diff)).strftime('%Y-%m-%d')
+        pagos.append({
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': fecha_pago,
+            'banco': banco_aleatorio(),
+            'importe_pagado': op['importe'],
+            'referencia_pago': op['referencia'],
+            'concepto': f"PAGO FECHA DISTINTA {op['referencia'].split('-')[1]}",
+            'tipo_movimiento': 'ABONO',
+        })
+        idx += 1
+
+    # 6. INCOMPLETA (5) — campos obligatorios VACÍOS (no cero)
+    for i in range(5):
+        op = ops_df.iloc[idx]
+        if i % 3 == 0:
+            ref, imp, fec = '', op['importe'], op['fecha']
+        elif i % 3 == 1:
+            ref, imp, fec = op['referencia'], '', op['fecha']
+        else:
+            ref, imp, fec = op['referencia'], op['importe'], ''
+        pagos.append({
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': fec,
+            'banco': banco_aleatorio(),
+            'importe_pagado': imp,
+            'referencia_pago': ref,
+            'concepto': 'PAGO INCOMPLETO',
+            'tipo_movimiento': 'ABONO',
+        })
+        idx += 1
+
+    # 7. PENDIENTE DE REVISIÓN (10) — referencia ambigua (prefijo compartido)
+    for _ in range(10):
+        op1 = ops_df.iloc[idx]
+        ref_ambigua = op1['referencia'][:-2]  # FACT-0050 → FACT-005
+        pagos.append({
+            'id_pago': f"PAG-{len(pagos)+1:05d}",
+            'fecha_pago': op1['fecha'],
+            'banco': banco_aleatorio(),
+            'importe_pagado': op1['importe'],
+            'referencia_pago': ref_ambigua,
+            'concepto': f"PAGO AMBIGUO {ref_ambigua}",
+            'tipo_movimiento': 'ABONO',
+        })
+        idx += 2
+
     return pd.DataFrame(pagos)
 
 # ============================================================================
-# GENERACIÓN Y GUARDADO DE ARCHIVOS
+# MAIN
 # ============================================================================
 def main():
-    print("\n" + "="*70)
-    print("GENERADOR DE DATASET DE PRUEBA - AI FINANCIAL AGENT")
-    print("="*70)
-    print(f"\nGenerando {TOTAL_OPERACIONES} operaciones del sistema...")
-    operaciones_df = generar_operaciones()
-    
-    print(f"Generando {TOTAL_PAGOS} pagos bancarios...")
-    pagos_df = generar_pagos(operaciones_df)
-    
-    # Guardar en CSV
-    nombre_archivo_ops = 'operaciones_sistema.csv'
-    nombre_archivo_pagos = 'extracto_bancario.csv'
-    
-    operaciones_df.to_csv(nombre_archivo_ops, index=False, encoding='utf-8')
-    pagos_df.to_csv(nombre_archivo_pagos, index=False, encoding='utf-8')
-    
-       # ✅ CORRECTO
-    print(f"\n✓ Archivo generado: {nombre_archivo_ops} ({len(operaciones_df)} registros)")
-    print(f"✓ Archivo generado: {nombre_archivo_pagos} ({len(pagos_df)} registros)")
-    print(f"\nTOTAL DE REGISTROS: {len(operaciones_df) + len(pagos_df)}")
-    print("="*70)
-    
-    # Mostrar muestras de los datos
-    print("\nMUESTRA DE OPERACIONES (primeros 5 registros):")
-    print(operaciones_df.head())
-    
-    print("\nMUESTRA DE PAGOS BANCARIOS (primeros 5 registros):")
-    print(pagos_df.head())
-    
-    # Estadísticas básicas
-    print("\n" + "="*70)
-    print("ESTADÍSTICAS DEL DATASET")
-    print("="*70)
-    print(f"\nOperaciones del Sistema:")
-    print(f"  - Total: {len(operaciones_df)}")
-    print(f"  - Importe total: ${operaciones_df['importe'].sum():,.2f} MXN")
-    print(f"  - Importe promedio: ${operaciones_df['importe'].mean():,.2f} MXN")
-    print(f"  - Rango de fechas: {operaciones_df['fecha'].min()} a {operaciones_df['fecha'].max()}")
-    
-    print(f"\nPagos Bancarios:")
-    print(f"  - Total: {len(pagos_df)}")
-    print(f"  - Importe total: ${pagos_df['importe'].sum():,.2f} MXN")
-    print(f"  - Importe promedio: ${pagos_df['importe'].mean():,.2f} MXN")
-    print(f"  - Rango de fechas: {pagos_df['fecha'].min()} a {pagos_df['fecha'].max()}")
-    print("="*70)
+    print("=" * 70)
+    print("GENERADOR DE DATASET - AI FINANCIAL AGENT")
+    print("7 estados del motor de conciliación")
+    print("=" * 70)
+
+    ops_df = generar_operaciones()
+    pagos_df = generar_pagos(ops_df)
+
+    ops_df.to_csv('operaciones_sistema.csv', index=False, encoding='utf-8')
+    pagos_df.to_csv('extracto_bancario.csv', index=False, encoding='utf-8')
+
+    print(f"\n✓ operaciones_sistema.csv → {len(ops_df)} registros")
+    print(f"✓ extracto_bancario.csv   → {len(pagos_df)} registros")
+
+    print("\nDISTRIBUCIÓN ESPERADA DE ESTADOS:")
+    for estado, cant in [('Conciliada', 40), ('Sin correspondencia', 15),
+                         ('Duplicada', 10), ('Diferencia de importe', 10),
+                         ('Diferencia de fecha', 10), ('Incompleta', 5),
+                         ('Pendiente de revisión', 10)]:
+        print(f"  {estado:25s}: {cant}")
+
+    print("\nMUESTRA extracto_bancario.csv:")
+    print(pagos_df.head(8).to_string(index=False))
 
 if __name__ == "__main__":
     main()

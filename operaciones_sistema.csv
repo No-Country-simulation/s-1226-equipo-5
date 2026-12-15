@@ -1,151 +1,151 @@
-id_operacion,fecha,cliente,importe,referencia,descripcion,estado
-OP-00001,2026-09-23,Alvarado-Laureano,56554.2,FACT-0001,Herramientas eléctricas,CONCILIADA
-OP-00002,2026-11-15,Grupo Chávez y Canales,70629.43,FACT-0002,Plomería,PENDIENTE
-OP-00003,2026-10-05,Villanueva-Pichardo,44382.48,FACT-0003,Material de construcción,VENCIDA
-OP-00004,2026-12-10,Anguiano A.C.,47753.92,FACT-0004,Material eléctrico,PARCIAL
-OP-00005,2026-09-27,Grupo Santiago y Zarate,14241.45,FACT-0005,Plomería,PARCIAL
-OP-00006,2026-09-21,Valentín S.A.,350961.16,FACT-0006,Herramientas eléctricas,VENCIDA
-OP-00007,2026-10-17,"Garay, Rangel y Villalpando",295043.58,FACT-0007,Ferretería general,PENDIENTE
-OP-00008,2026-11-23,"Proyectos Aguayo, Crespo y Pichardo",349371.56,FACT-0008,Tornillería y fijaciones,CONCILIADA
-OP-00009,2026-11-24,Ledesma-Cortés S.A.,108441.57,FACT-0009,Material de construcción,CONCILIADA
-OP-00010,2026-12-02,Canales-Caballero S.C.,190583.72,FACT-0010,Ferretería general,CONCILIADA
-OP-00011,2026-10-30,Muñoz-Montañez,302259.29,FACT-0011,Plomería,PENDIENTE
-OP-00012,2026-10-16,"Proyectos Armas, Rico y Terán",268577.82,FACT-0012,Material de construcción,VENCIDA
-OP-00013,2026-10-04,Ochoa-Berríos,147295.96,FACT-0013,Material eléctrico,CONCILIADA
-OP-00014,2026-11-19,"Proyectos Nájera, Vélez y Espinosa",352581.35,FACT-0014,Plomería,PENDIENTE
-OP-00015,2026-11-14,Armenta-Gil,386761.1,FACT-0015,Ferretería general,PENDIENTE
-OP-00016,2026-11-14,"Despacho Gonzales, Campos y Olivares",433375.35,FACT-0016,Tornillería y fijaciones,VENCIDA
-OP-00017,2026-10-16,"Club Nava, Curiel y Nevárez",318206.54,FACT-0017,Herramientas eléctricas,CONCILIADA
-OP-00018,2026-10-27,Fuentes-Jaramillo e Hijos,178280.08,FACT-0018,Plomería,CONCILIADA
-OP-00019,2026-09-17,de la Torre-Tejeda,324369.66,FACT-0019,Material eléctrico,PARCIAL
-OP-00020,2026-11-12,Grupo Ríos y Ojeda,82537.84,FACT-0020,Tornillería y fijaciones,VENCIDA
-OP-00021,2026-09-23,"Laboratorios Valdés, Gaona y Meléndez",344392.82,FACT-0021,Plomería,PARCIAL
-OP-00022,2026-11-02,Girón y Asociados,421583.11,FACT-0022,Herramientas eléctricas,PENDIENTE
-OP-00023,2026-12-09,Mata S.C.,402717.85,FACT-0023,Tornillería y fijaciones,VENCIDA
-OP-00024,2026-12-05,"Despacho Galarza, Valverde y Mascareñas",106280.44,FACT-0024,Herramientas eléctricas,CONCILIADA
-OP-00025,2026-09-21,Laboratorios Sanabria y Ortiz,250116.4,FACT-0025,Herramientas eléctricas,VENCIDA
-OP-00026,2026-11-10,Collazo y Jaimes S.A.,70675.53,FACT-0026,Plomería,CONCILIADA
-OP-00027,2026-09-30,Laboratorios Valentín y Tijerina,214788.48,FACT-0027,Tornillería y fijaciones,VENCIDA
-OP-00028,2026-11-15,"Laboratorios Viera, Porras y Vergara",498665.56,FACT-0028,Material eléctrico,PARCIAL
-OP-00029,2026-10-11,"Nájera, Gaona y Chavarría",46363.8,FACT-0029,Ferretería general,PENDIENTE
-OP-00030,2026-11-29,Bustos y Arreola y Asociados,77267.82,FACT-0030,Ferretería general,PARCIAL
-OP-00031,2026-09-17,Corral-Crespo,211657.82,FACT-0031,Pinturas y acabados,PENDIENTE
-OP-00032,2026-10-26,"Ybarra, Barela y Olmos",298348.33,FACT-0032,Material eléctrico,VENCIDA
-OP-00033,2026-11-11,"Ybarra, Rocha y Tafoya",485568.11,FACT-0033,Plomería,PENDIENTE
-OP-00034,2026-11-29,"Industrias Alba, Carrero y Terán",341173.47,FACT-0034,Ferretería general,CONCILIADA
-OP-00035,2026-09-22,"Proyectos Molina, Carrasco y Lozada",170747.56,FACT-0035,Pinturas y acabados,CONCILIADA
-OP-00036,2026-11-23,"Cotto, Rendón y Acosta",227408.13,FACT-0036,Material eléctrico,CONCILIADA
-OP-00037,2026-11-21,"Industrias Domínguez, Sarabia y Caraballo",254333.16,FACT-0037,Ferretería general,PENDIENTE
-OP-00038,2026-09-24,"Proyectos Sarabia, Farías y Corral",149923.95,FACT-0038,Herramientas eléctricas,PARCIAL
-OP-00039,2026-10-27,Cuellar-Tirado y Asociados,381492.89,FACT-0039,Material eléctrico,PENDIENTE
-OP-00040,2026-11-02,Zamudio S.A. de C.V.,244814.25,FACT-0040,Tornillería y fijaciones,PENDIENTE
-OP-00041,2026-11-04,Almaraz y Carrasco S.A. de C.V.,120486.7,FACT-0041,Material eléctrico,PARCIAL
-OP-00042,2026-12-03,"Grupo Baeza, Guajardo y Valverde",43741.07,FACT-0042,Ferretería general,VENCIDA
-OP-00043,2026-12-05,Briones-Ruelas,489014.26,FACT-0043,Herramientas eléctricas,PARCIAL
-OP-00044,2026-09-20,Tejada-Castillo,238165.91,FACT-0044,Tornillería y fijaciones,PARCIAL
-OP-00045,2026-10-07,Laboratorios Roldán-Ulloa,436344.09,FACT-0045,Herramientas eléctricas,VENCIDA
-OP-00046,2026-10-05,Corporacin Suárez-Zepeda,377877.33,FACT-0046,Plomería,PARCIAL
-OP-00047,2026-11-04,"Galarza, Tirado y Fernández",200097.16,FACT-0047,Pinturas y acabados,CONCILIADA
-OP-00048,2026-10-08,"Club Niño, Quezada y Sierra",226291.58,FACT-0048,Herramientas eléctricas,PARCIAL
-OP-00049,2026-12-05,Casárez y Gutiérrez S.A.,169704.7,FACT-0049,Material eléctrico,PARCIAL
-OP-00050,2026-11-15,Mireles-Alonso,4588.23,FACT-0050,Herramientas eléctricas,PENDIENTE
-OP-00051,2026-12-05,Industrias Garay y Aguilar,452804.59,FACT-0051,Material de construcción,CONCILIADA
-OP-00052,2026-10-09,Bahena-Girón,119764.31,FACT-0052,Herramientas eléctricas,VENCIDA
-OP-00053,2026-10-05,Aparicio-Menéndez,67023.61,FACT-0053,Herramientas eléctricas,VENCIDA
-OP-00054,2026-10-14,Serrano-Granados,403941.0,FACT-0054,Material de construcción,PARCIAL
-OP-00055,2026-12-01,"Laboratorios Ruelas, Gallegos y Tirado",329832.39,FACT-0055,Pinturas y acabados,CONCILIADA
-OP-00056,2026-10-22,Laboratorios Vásquez-Velázquez,234045.31,FACT-0056,Plomería,PENDIENTE
-OP-00057,2026-09-21,Guerra y Rojas y Asociados,492098.44,FACT-0057,Material de construcción,PENDIENTE
-OP-00058,2026-10-23,"Espinal, Cabrera y Calderón",364378.58,FACT-0058,Herramientas eléctricas,PENDIENTE
-OP-00059,2026-11-19,"Moreno, Piña y Partida",95914.25,FACT-0059,Herramientas eléctricas,VENCIDA
-OP-00060,2026-10-20,Ayala y Calvillo A.C.,92560.53,FACT-0060,Herramientas eléctricas,VENCIDA
-OP-00061,2026-12-04,"Mojica, Cardona y Guzmán",222122.24,FACT-0061,Material de construcción,PENDIENTE
-OP-00062,2026-09-21,Grupo Terán y Rangel,499641.95,FACT-0062,Material de construcción,PENDIENTE
-OP-00063,2026-11-13,Club Elizondo-Leiva,83989.24,FACT-0063,Pinturas y acabados,VENCIDA
-OP-00064,2026-11-16,Haro y Benítez S.C.,432460.55,FACT-0064,Herramientas eléctricas,PENDIENTE
-OP-00065,2026-10-26,Arteaga-Toledo,2075.53,FACT-0065,Tornillería y fijaciones,VENCIDA
-OP-00066,2026-10-16,Cabán y Asociados,143339.37,FACT-0066,Herramientas eléctricas,VENCIDA
-OP-00067,2026-11-19,Grupo Palomo y Ruelas,149057.2,FACT-0067,Material eléctrico,PENDIENTE
-OP-00068,2026-10-05,Gallardo y Pacheco A.C.,31417.83,FACT-0068,Material de construcción,CONCILIADA
-OP-00069,2026-12-07,Club Acevedo-Orellana,292504.62,FACT-0069,Material de construcción,PARCIAL
-OP-00070,2026-10-09,"Proyectos Rentería, Lira y Piña",40975.62,FACT-0070,Material de construcción,PARCIAL
-OP-00071,2026-09-28,Correa y Espinal S.A. de C.V.,34912.47,FACT-0071,Pinturas y acabados,PARCIAL
-OP-00072,2026-11-28,Despacho Venegas y Torres,470856.47,FACT-0072,Material eléctrico,PARCIAL
-OP-00073,2026-09-28,Martínez A.C.,20831.09,FACT-0073,Pinturas y acabados,PENDIENTE
-OP-00074,2026-09-20,Viera S.C.,292252.47,FACT-0074,Tornillería y fijaciones,CONCILIADA
-OP-00075,2026-11-17,Despacho Sauceda-Blanco,335193.26,FACT-0075,Herramientas eléctricas,CONCILIADA
-OP-00076,2026-11-10,Despacho Yáñez-Barreto,198497.14,FACT-0076,Pinturas y acabados,CONCILIADA
-OP-00077,2026-11-03,Club Casares y Vargas,464580.15,FACT-0077,Material de construcción,PENDIENTE
-OP-00078,2026-10-16,Industrias Villegas y Arenas,310958.47,FACT-0078,Material de construcción,PENDIENTE
-OP-00079,2026-10-06,Perea-Vergara,107364.0,FACT-0079,Herramientas eléctricas,CONCILIADA
-OP-00080,2026-10-30,Ibarra-Flores e Hijos,440551.22,FACT-0080,Tornillería y fijaciones,PARCIAL
-OP-00081,2026-11-07,Griego-Jaimes S.C.,79715.67,FACT-0081,Material eléctrico,CONCILIADA
-OP-00082,2026-09-21,Laboratorios Macías-Reyna,264941.41,FACT-0082,Plomería,CONCILIADA
-OP-00083,2026-11-30,Beltrán-Aguirre S.C.,469526.07,FACT-0083,Tornillería y fijaciones,PARCIAL
-OP-00084,2026-11-29,Benavides-Terrazas,444966.64,FACT-0084,Tornillería y fijaciones,PARCIAL
-OP-00085,2026-11-07,Industrias Jaimes y Centeno,302810.08,FACT-0085,Herramientas eléctricas,CONCILIADA
-OP-00086,2026-09-17,Barrientos-Guevara S.A. de C.V.,317484.74,FACT-0086,Material eléctrico,CONCILIADA
-OP-00087,2026-10-12,"Grupo Quezada, Tórrez y Madrid",126309.5,FACT-0087,Material de construcción,PENDIENTE
-OP-00088,2026-09-23,Urrutia S.A. de C.V.,212364.31,FACT-0088,Material de construcción,CONCILIADA
-OP-00089,2026-12-13,Cervantes-Jaime,167444.71,FACT-0089,Plomería,PARCIAL
-OP-00090,2026-11-10,Carbajal-Uribe,81629.41,FACT-0090,Material eléctrico,VENCIDA
-OP-00091,2026-10-20,Corporacin Lerma-Zedillo,280892.53,FACT-0091,Material de construcción,PENDIENTE
-OP-00092,2026-09-16,Laboratorios Montalvo y Figueroa,452060.36,FACT-0092,Ferretería general,PENDIENTE
-OP-00093,2026-10-27,"Industrias Sáenz, Heredia y Ávalos",291672.27,FACT-0093,Pinturas y acabados,PARCIAL
-OP-00094,2026-11-27,Piña-Lebrón,21872.6,FACT-0094,Ferretería general,CONCILIADA
-OP-00095,2026-12-08,Acosta S.A. de C.V.,449563.39,FACT-0095,Plomería,PARCIAL
-OP-00096,2026-11-12,Laboratorios Iglesias-Cuellar,333799.77,FACT-0096,Ferretería general,CONCILIADA
-OP-00097,2026-10-03,Ureña y Ponce S. R.L. de C.V.,442183.22,FACT-0097,Material eléctrico,VENCIDA
-OP-00098,2026-11-24,Carrasco A.C.,462956.15,FACT-0098,Ferretería general,PARCIAL
-OP-00099,2026-11-23,Industrias Aranda-Negrón,488126.81,FACT-0099,Pinturas y acabados,PARCIAL
-OP-00100,2026-12-10,Club Cavazos-Arguello,90500.97,FACT-0100,Ferretería general,CONCILIADA
-OP-00101,2026-10-22,"Corporacin Arenas, Muñiz y Gaitán",401315.33,FACT-0101,Tornillería y fijaciones,PARCIAL
-OP-00102,2026-11-23,Laboratorios Candelaria y Moreno,393899.88,FACT-0102,Pinturas y acabados,PENDIENTE
-OP-00103,2026-12-09,"Correa, Granado y Curiel",429438.03,FACT-0103,Herramientas eléctricas,PARCIAL
-OP-00104,2026-10-16,Club Alvarado-Duarte,175479.55,FACT-0104,Herramientas eléctricas,PARCIAL
-OP-00105,2026-12-10,Patiño-Guzmán S.A. de C.V.,330356.56,FACT-0105,Tornillería y fijaciones,VENCIDA
-OP-00106,2026-11-08,Proyectos Cardenas-Olivas,432312.12,FACT-0106,Tornillería y fijaciones,CONCILIADA
-OP-00107,2026-09-22,Rodrígez S.A.,255193.43,FACT-0107,Material de construcción,CONCILIADA
-OP-00108,2026-11-29,Proyectos Rincón y Montez,438642.17,FACT-0108,Herramientas eléctricas,CONCILIADA
-OP-00109,2026-09-30,"Proyectos Gil, Garica y Alva",481304.62,FACT-0109,Material de construcción,CONCILIADA
-OP-00110,2026-11-30,Club Méndez y Leiva,298689.06,FACT-0110,Plomería,CONCILIADA
-OP-00111,2026-11-03,Leiva-Montoya,218760.55,FACT-0111,Pinturas y acabados,PENDIENTE
-OP-00112,2026-10-01,"Terán, Meraz y Amaya",95849.31,FACT-0112,Plomería,PENDIENTE
-OP-00113,2026-10-19,Ibarra-Domínguez,1843.95,FACT-0113,Tornillería y fijaciones,PARCIAL
-OP-00114,2026-10-19,"Despacho Cardona, Ybarra y Puente",35916.93,FACT-0114,Material eléctrico,CONCILIADA
-OP-00115,2026-11-03,Martínez-Pulido S. R.L. de C.V.,332030.35,FACT-0115,Plomería,PENDIENTE
-OP-00116,2026-11-05,Olmos-Velázquez,254054.13,FACT-0116,Tornillería y fijaciones,VENCIDA
-OP-00117,2026-10-23,Corporacin Armendáriz y Pulido,348907.0,FACT-0117,Herramientas eléctricas,PARCIAL
-OP-00118,2026-10-21,Solís y Asociados,332799.79,FACT-0118,Plomería,VENCIDA
-OP-00119,2026-11-21,Corporacin Prado y Barrios,308141.94,FACT-0119,Pinturas y acabados,CONCILIADA
-OP-00120,2026-10-04,Martínez-Castellanos e Hijos,417028.86,FACT-0120,Tornillería y fijaciones,CONCILIADA
-OP-00121,2026-11-17,"Industrias Mares, Paredes y Mena",215514.19,FACT-0121,Pinturas y acabados,CONCILIADA
-OP-00122,2026-10-18,"Lucero, Urrutia y Cavazos",221637.74,FACT-0122,Material eléctrico,PARCIAL
-OP-00123,2026-10-14,Club Ojeda y Delgado,397073.96,FACT-0123,Plomería,PARCIAL
-OP-00124,2026-12-03,"Club Ulibarri, Abrego y Maestas",142609.42,FACT-0124,Material de construcción,CONCILIADA
-OP-00125,2026-11-13,"Grupo Posada, Venegas y Zepeda",336725.04,FACT-0125,Ferretería general,PARCIAL
-OP-00126,2026-11-18,Rivero-Quintanilla S.C.,74529.63,FACT-0126,Herramientas eléctricas,PENDIENTE
-OP-00127,2026-10-14,Industrias Rojas y de la O,306025.71,FACT-0127,Pinturas y acabados,PENDIENTE
-OP-00128,2026-10-21,Limón-Serrato,443182.32,FACT-0128,Plomería,PARCIAL
-OP-00129,2026-09-15,Cabán-Gollum e Hijos,192605.26,FACT-0129,Herramientas eléctricas,VENCIDA
-OP-00130,2026-11-25,"Grupo Farías, Contreras y Alvarado",328372.95,FACT-0130,Ferretería general,PENDIENTE
-OP-00131,2026-11-30,Guevara S.C.,389431.78,FACT-0131,Herramientas eléctricas,PARCIAL
-OP-00132,2026-09-15,Reséndez-Pedroza,259460.92,FACT-0132,Material eléctrico,PENDIENTE
-OP-00133,2026-11-12,Laboratorios Olivo y Saldaña,458817.54,FACT-0133,Pinturas y acabados,PENDIENTE
-OP-00134,2026-11-26,"Guerrero, Cordero y Adame",400906.88,FACT-0134,Ferretería general,CONCILIADA
-OP-00135,2026-10-18,Pizarro-Gaona,306713.51,FACT-0135,Ferretería general,VENCIDA
-OP-00136,2026-10-04,Proyectos Sisneros-Rivera,223510.89,FACT-0136,Plomería,PARCIAL
-OP-00137,2026-10-14,Valdés S.A.,225584.81,FACT-0137,Ferretería general,PARCIAL
-OP-00138,2026-09-23,Reyes-Cepeda,139378.37,FACT-0138,Plomería,VENCIDA
-OP-00139,2026-11-13,Tamez y Valdivia S. R.L. de C.V.,138024.13,FACT-0139,Plomería,PENDIENTE
-OP-00140,2026-11-07,Quintero-Santana S.C.,118012.3,FACT-0140,Tornillería y fijaciones,CONCILIADA
-OP-00141,2026-10-05,Covarrubias y Roldán S.C.,41208.25,FACT-0141,Herramientas eléctricas,PARCIAL
-OP-00142,2026-10-25,"Proyectos Gutiérrez, Lebrón y Soliz",347280.96,FACT-0142,Material de construcción,PARCIAL
-OP-00143,2026-10-21,Griego y Laureano S.C.,204392.09,FACT-0143,Pinturas y acabados,VENCIDA
-OP-00144,2026-12-06,Lira-Gollum,104210.36,FACT-0144,Pinturas y acabados,VENCIDA
-OP-00145,2026-09-30,"Corporacin Maya, Toledo y Blanco",473084.95,FACT-0145,Ferretería general,PENDIENTE
-OP-00146,2026-10-01,Grupo Godoy-Olivera,190810.13,FACT-0146,Tornillería y fijaciones,PENDIENTE
-OP-00147,2026-11-05,Laboratorios Gallegos-Barela,376984.09,FACT-0147,Material eléctrico,VENCIDA
-OP-00148,2026-10-05,"Pantoja, Menéndez y Torres",400134.22,FACT-0148,Pinturas y acabados,PARCIAL
-OP-00149,2026-11-15,Pelayo y Bañuelos S.A.,137194.72,FACT-0149,Material de construcción,VENCIDA
-OP-00150,2026-10-25,"Ordóñez, Viera y Almonte",168728.64,FACT-0150,Plomería,VENCIDA
+id_operacion,fecha,cliente,importe,referencia,descripcion
+OP-00001,2026-10-25,Alvarado-Laureano,475406.44,FACT-0001,Tornillería y fijaciones
+OP-00002,2026-10-05,Grupo Chávez y Canales,299730.58,FACT-0002,Ferretería general
+OP-00003,2026-09-24,Villanueva-Pichardo,50887.48,FACT-0003,Tornillería y fijaciones
+OP-00004,2026-09-19,Anguiano A.C.,167520.6,FACT-0004,Tornillería y fijaciones
+OP-00005,2026-11-24,Grupo Santiago y Zarate,29149.38,FACT-0005,Pinturas y acabados
+OP-00006,2026-11-16,Valentín S.A.,106957.22,FACT-0006,Pinturas y acabados
+OP-00007,2026-11-25,"Garay, Rangel y Villalpando",309123.27,FACT-0007,Herramientas eléctricas
+OP-00008,2026-11-24,"Proyectos Aguayo, Crespo y Pichardo",4526.09,FACT-0008,Material de construcción
+OP-00009,2026-10-28,Ledesma-Cortés S.A.,262862.56,FACT-0009,Ferretería general
+OP-00010,2026-11-04,Canales-Caballero S.C.,24286.17,FACT-0010,Pinturas y acabados
+OP-00011,2026-09-27,Muñoz-Montañez,117152.9,FACT-0011,Plomería
+OP-00012,2026-10-30,"Proyectos Armas, Rico y Terán",309574.62,FACT-0012,Pinturas y acabados
+OP-00013,2026-10-22,Ochoa-Berríos,491632.21,FACT-0013,Material de construcción
+OP-00014,2026-12-13,"Proyectos Nájera, Vélez y Espinosa",430110.26,FACT-0014,Ferretería general
+OP-00015,2026-11-25,Armenta-Gil,225799.13,FACT-0015,Herramientas eléctricas
+OP-00016,2026-12-12,"Despacho Gonzales, Campos y Olivares",471158.68,FACT-0016,Plomería
+OP-00017,2026-12-07,"Club Nava, Curiel y Nevárez",8967.16,FACT-0017,Herramientas eléctricas
+OP-00018,2026-09-23,Fuentes-Jaramillo e Hijos,121271.71,FACT-0018,Pinturas y acabados
+OP-00019,2026-10-06,de la Torre-Tejeda,305388.33,FACT-0019,Ferretería general
+OP-00020,2026-11-11,Grupo Ríos y Ojeda,454750.88,FACT-0020,Pinturas y acabados
+OP-00021,2026-10-27,"Laboratorios Valdés, Gaona y Meléndez",331598.62,FACT-0021,Herramientas eléctricas
+OP-00022,2026-12-10,Girón y Asociados,104762.89,FACT-0022,Pinturas y acabados
+OP-00023,2026-10-23,Mata S.C.,16625.33,FACT-0023,Herramientas eléctricas
+OP-00024,2026-11-02,"Despacho Galarza, Valverde y Mascareñas",469809.97,FACT-0024,Plomería
+OP-00025,2026-12-02,Laboratorios Sanabria y Ortiz,363908.73,FACT-0025,Ferretería general
+OP-00026,2026-10-05,Collazo y Jaimes S.A.,285651.54,FACT-0026,Pinturas y acabados
+OP-00027,2026-10-15,Laboratorios Valentín y Tijerina,163339.84,FACT-0027,Material eléctrico
+OP-00028,2026-09-25,"Laboratorios Viera, Porras y Vergara",270306.37,FACT-0028,Herramientas eléctricas
+OP-00029,2026-09-18,"Nájera, Gaona y Chavarría",141186.32,FACT-0029,Pinturas y acabados
+OP-00030,2026-11-05,Bustos y Arreola y Asociados,148840.48,FACT-0030,Material eléctrico
+OP-00031,2026-10-12,Corral-Crespo,8802.57,FACT-0031,Material de construcción
+OP-00032,2026-09-19,"Ybarra, Barela y Olmos",198045.88,FACT-0032,Ferretería general
+OP-00033,2026-12-05,"Ybarra, Rocha y Tafoya",100222.36,FACT-0033,Tornillería y fijaciones
+OP-00034,2026-11-11,"Industrias Alba, Carrero y Terán",385863.9,FACT-0034,Material eléctrico
+OP-00035,2026-11-05,"Proyectos Molina, Carrasco y Lozada",457564.88,FACT-0035,Material de construcción
+OP-00036,2026-10-05,"Cotto, Rendón y Acosta",225275.89,FACT-0036,Material de construcción
+OP-00037,2026-10-29,"Industrias Domínguez, Sarabia y Caraballo",186038.31,FACT-0037,Plomería
+OP-00038,2026-09-19,"Proyectos Sarabia, Farías y Corral",333295.26,FACT-0038,Pinturas y acabados
+OP-00039,2026-09-21,Cuellar-Tirado y Asociados,443719.16,FACT-0039,Material de construcción
+OP-00040,2026-10-30,Zamudio S.A. de C.V.,356909.15,FACT-0040,Material de construcción
+OP-00041,2026-12-11,Almaraz y Carrasco S.A. de C.V.,281077.32,FACT-0041,Ferretería general
+OP-00042,2026-12-02,"Grupo Baeza, Guajardo y Valverde",247404.0,FACT-0042,Material de construcción
+OP-00043,2026-09-28,Briones-Ruelas,214342.97,FACT-0043,Herramientas eléctricas
+OP-00044,2026-09-30,Tejada-Castillo,101657.88,FACT-0044,Ferretería general
+OP-00045,2026-10-25,Laboratorios Roldán-Ulloa,282074.51,FACT-0045,Pinturas y acabados
+OP-00046,2026-11-23,Corporacin Suárez-Zepeda,302604.27,FACT-0046,Ferretería general
+OP-00047,2026-11-03,"Galarza, Tirado y Fernández",102327.55,FACT-0047,Material eléctrico
+OP-00048,2026-11-14,"Club Niño, Quezada y Sierra",299833.87,FACT-0048,Tornillería y fijaciones
+OP-00049,2026-09-21,Casárez y Gutiérrez S.A.,440353.45,FACT-0049,Herramientas eléctricas
+OP-00050,2026-11-01,Mireles-Alonso,148521.21,FACT-0050,Material eléctrico
+OP-00051,2026-12-10,Industrias Garay y Aguilar,228810.75,FACT-0051,Pinturas y acabados
+OP-00052,2026-11-02,Bahena-Girón,208838.46,FACT-0052,Plomería
+OP-00053,2026-10-02,Aparicio-Menéndez,162848.17,FACT-0053,Ferretería general
+OP-00054,2026-09-18,Serrano-Granados,159683.73,FACT-0054,Material de construcción
+OP-00055,2026-12-15,"Laboratorios Ruelas, Gallegos y Tirado",114739.65,FACT-0055,Plomería
+OP-00056,2026-09-30,Laboratorios Vásquez-Velázquez,430504.56,FACT-0056,Ferretería general
+OP-00057,2026-10-07,Guerra y Rojas y Asociados,255862.9,FACT-0057,Material de construcción
+OP-00058,2026-10-15,"Espinal, Cabrera y Calderón",111831.8,FACT-0058,Tornillería y fijaciones
+OP-00059,2026-11-02,"Moreno, Piña y Partida",122818.64,FACT-0059,Tornillería y fijaciones
+OP-00060,2026-11-14,Ayala y Calvillo A.C.,259876.52,FACT-0060,Material de construcción
+OP-00061,2026-10-25,"Mojica, Cardona y Guzmán",182451.17,FACT-0061,Material de construcción
+OP-00062,2026-10-19,Grupo Terán y Rangel,481261.2,FACT-0062,Plomería
+OP-00063,2026-11-07,Club Elizondo-Leiva,249127.0,FACT-0063,Material de construcción
+OP-00064,2026-10-21,Haro y Benítez S.C.,19406.59,FACT-0064,Material de construcción
+OP-00065,2026-12-14,Arteaga-Toledo,251836.83,FACT-0065,Plomería
+OP-00066,2026-09-20,Cabán y Asociados,140044.59,FACT-0066,Material de construcción
+OP-00067,2026-12-15,Grupo Palomo y Ruelas,120541.38,FACT-0067,Herramientas eléctricas
+OP-00068,2026-10-24,Gallardo y Pacheco A.C.,245236.93,FACT-0068,Plomería
+OP-00069,2026-11-14,Club Acevedo-Orellana,296755.67,FACT-0069,Ferretería general
+OP-00070,2026-10-02,"Proyectos Rentería, Lira y Piña",185457.57,FACT-0070,Material de construcción
+OP-00071,2026-11-08,Correa y Espinal S.A. de C.V.,184523.78,FACT-0071,Pinturas y acabados
+OP-00072,2026-10-07,Despacho Venegas y Torres,200013.4,FACT-0072,Ferretería general
+OP-00073,2026-11-30,Martínez A.C.,417815.95,FACT-0073,Pinturas y acabados
+OP-00074,2026-10-18,Viera S.C.,94072.74,FACT-0074,Material eléctrico
+OP-00075,2026-12-13,Despacho Sauceda-Blanco,295855.58,FACT-0075,Tornillería y fijaciones
+OP-00076,2026-11-10,Despacho Yáñez-Barreto,9277.33,FACT-0076,Tornillería y fijaciones
+OP-00077,2026-11-27,Club Casares y Vargas,174984.33,FACT-0077,Ferretería general
+OP-00078,2026-10-25,Industrias Villegas y Arenas,470321.11,FACT-0078,Ferretería general
+OP-00079,2026-09-25,Perea-Vergara,419017.34,FACT-0079,Tornillería y fijaciones
+OP-00080,2026-10-20,Ibarra-Flores e Hijos,57623.29,FACT-0080,Ferretería general
+OP-00081,2026-11-15,Griego-Jaimes S.C.,438792.34,FACT-0081,Tornillería y fijaciones
+OP-00082,2026-12-09,Laboratorios Macías-Reyna,330332.04,FACT-0082,Herramientas eléctricas
+OP-00083,2026-10-17,Beltrán-Aguirre S.C.,131153.76,FACT-0083,Material de construcción
+OP-00084,2026-10-29,Benavides-Terrazas,482744.26,FACT-0084,Material eléctrico
+OP-00085,2026-11-09,Industrias Jaimes y Centeno,441435.54,FACT-0085,Ferretería general
+OP-00086,2026-12-07,Barrientos-Guevara S.A. de C.V.,140156.8,FACT-0086,Tornillería y fijaciones
+OP-00087,2026-10-29,"Grupo Quezada, Tórrez y Madrid",423483.91,FACT-0087,Pinturas y acabados
+OP-00088,2026-11-22,Urrutia S.A. de C.V.,202849.56,FACT-0088,Material de construcción
+OP-00089,2026-11-22,Cervantes-Jaime,425613.3,FACT-0089,Material de construcción
+OP-00090,2026-10-05,Carbajal-Uribe,392884.98,FACT-0090,Pinturas y acabados
+OP-00091,2026-09-18,Corporacin Lerma-Zedillo,332087.38,FACT-0091,Material eléctrico
+OP-00092,2026-11-28,Laboratorios Montalvo y Figueroa,81243.22,FACT-0092,Herramientas eléctricas
+OP-00093,2026-10-11,"Industrias Sáenz, Heredia y Ávalos",346255.7,FACT-0093,Material eléctrico
+OP-00094,2026-11-05,Piña-Lebrón,88786.7,FACT-0094,Pinturas y acabados
+OP-00095,2026-11-13,Acosta S.A. de C.V.,247452.96,FACT-0095,Pinturas y acabados
+OP-00096,2026-12-08,Laboratorios Iglesias-Cuellar,424762.48,FACT-0096,Material de construcción
+OP-00097,2026-11-13,Ureña y Ponce S. R.L. de C.V.,271727.58,FACT-0097,Tornillería y fijaciones
+OP-00098,2026-09-21,Carrasco A.C.,133335.98,FACT-0098,Plomería
+OP-00099,2026-11-16,Industrias Aranda-Negrón,486532.27,FACT-0099,Material eléctrico
+OP-00100,2026-10-26,Club Cavazos-Arguello,446131.23,FACT-0100,Tornillería y fijaciones
+OP-00101,2026-11-19,"Corporacin Arenas, Muñiz y Gaitán",397610.84,FACT-0101,Plomería
+OP-00102,2026-11-18,Laboratorios Candelaria y Moreno,334793.11,FACT-0102,Material de construcción
+OP-00103,2026-10-08,"Correa, Granado y Curiel",115862.45,FACT-0103,Tornillería y fijaciones
+OP-00104,2026-12-12,Club Alvarado-Duarte,13133.67,FACT-0104,Material de construcción
+OP-00105,2026-11-29,Patiño-Guzmán S.A. de C.V.,497280.7,FACT-0105,Plomería
+OP-00106,2026-10-31,Proyectos Cardenas-Olivas,457517.33,FACT-0106,Tornillería y fijaciones
+OP-00107,2026-11-09,Rodrígez S.A.,464230.96,FACT-0107,Material de construcción
+OP-00108,2026-10-31,Proyectos Rincón y Montez,483360.75,FACT-0108,Tornillería y fijaciones
+OP-00109,2026-10-17,"Proyectos Gil, Garica y Alva",426651.72,FACT-0109,Ferretería general
+OP-00110,2026-09-22,Club Méndez y Leiva,96264.6,FACT-0110,Material de construcción
+OP-00111,2026-10-10,Leiva-Montoya,85576.88,FACT-0111,Material de construcción
+OP-00112,2026-10-23,"Terán, Meraz y Amaya",348318.87,FACT-0112,Plomería
+OP-00113,2026-11-22,Ibarra-Domínguez,105250.44,FACT-0113,Ferretería general
+OP-00114,2026-09-21,"Despacho Cardona, Ybarra y Puente",179964.74,FACT-0114,Ferretería general
+OP-00115,2026-11-19,Martínez-Pulido S. R.L. de C.V.,148350.0,FACT-0115,Herramientas eléctricas
+OP-00116,2026-11-29,Olmos-Velázquez,424486.23,FACT-0116,Material de construcción
+OP-00117,2026-11-03,Corporacin Armendáriz y Pulido,354746.59,FACT-0117,Ferretería general
+OP-00118,2026-11-04,Solís y Asociados,404871.22,FACT-0118,Tornillería y fijaciones
+OP-00119,2026-10-27,Corporacin Prado y Barrios,433669.09,FACT-0119,Material eléctrico
+OP-00120,2026-10-17,Martínez-Castellanos e Hijos,256159.86,FACT-0120,Material de construcción
+OP-00121,2026-11-10,"Industrias Mares, Paredes y Mena",399349.29,FACT-0121,Material de construcción
+OP-00122,2026-12-08,"Lucero, Urrutia y Cavazos",351281.47,FACT-0122,Plomería
+OP-00123,2026-10-01,Club Ojeda y Delgado,443421.96,FACT-0123,Ferretería general
+OP-00124,2026-10-11,"Club Ulibarri, Abrego y Maestas",219798.59,FACT-0124,Ferretería general
+OP-00125,2026-09-21,"Grupo Posada, Venegas y Zepeda",164748.18,FACT-0125,Herramientas eléctricas
+OP-00126,2026-10-14,Rivero-Quintanilla S.C.,490938.6,FACT-0126,Plomería
+OP-00127,2026-10-19,Industrias Rojas y de la O,430341.9,FACT-0127,Material de construcción
+OP-00128,2026-10-25,Limón-Serrato,20378.53,FACT-0128,Ferretería general
+OP-00129,2026-10-23,Cabán-Gollum e Hijos,269004.13,FACT-0129,Material eléctrico
+OP-00130,2026-12-08,"Grupo Farías, Contreras y Alvarado",385226.78,FACT-0130,Pinturas y acabados
+OP-00131,2026-12-11,Guevara S.C.,229175.32,FACT-0131,Plomería
+OP-00132,2026-10-30,Reséndez-Pedroza,350056.59,FACT-0132,Pinturas y acabados
+OP-00133,2026-11-30,Laboratorios Olivo y Saldaña,487950.19,FACT-0133,Pinturas y acabados
+OP-00134,2026-11-16,"Guerrero, Cordero y Adame",21492.69,FACT-0134,Ferretería general
+OP-00135,2026-11-27,Pizarro-Gaona,220046.74,FACT-0135,Ferretería general
+OP-00136,2026-10-15,Proyectos Sisneros-Rivera,418154.08,FACT-0136,Material de construcción
+OP-00137,2026-12-04,Valdés S.A.,205067.52,FACT-0137,Herramientas eléctricas
+OP-00138,2026-12-15,Reyes-Cepeda,221733.76,FACT-0138,Plomería
+OP-00139,2026-10-29,Tamez y Valdivia S. R.L. de C.V.,92250.13,FACT-0139,Material eléctrico
+OP-00140,2026-12-15,Quintero-Santana S.C.,477477.78,FACT-0140,Ferretería general
+OP-00141,2026-10-13,Covarrubias y Roldán S.C.,277622.67,FACT-0141,Plomería
+OP-00142,2026-10-10,"Proyectos Gutiérrez, Lebrón y Soliz",124617.76,FACT-0142,Tornillería y fijaciones
+OP-00143,2026-09-21,Griego y Laureano S.C.,8182.35,FACT-0143,Plomería
+OP-00144,2026-10-08,Lira-Gollum,47984.34,FACT-0144,Plomería
+OP-00145,2026-10-15,"Corporacin Maya, Toledo y Blanco",352125.27,FACT-0145,Pinturas y acabados
+OP-00146,2026-11-30,Grupo Godoy-Olivera,49819.25,FACT-0146,Material eléctrico
+OP-00147,2026-11-07,Laboratorios Gallegos-Barela,173805.86,FACT-0147,Plomería
+OP-00148,2026-11-23,"Pantoja, Menéndez y Torres",24981.4,FACT-0148,Plomería
+OP-00149,2026-10-08,Pelayo y Bañuelos S.A.,443453.51,FACT-0149,Pinturas y acabados
+OP-00150,2026-12-06,"Ordóñez, Viera y Almonte",313304.1,FACT-0150,Herramientas eléctricas
