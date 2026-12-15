@@ -1,2 +1,12 @@
-Manual_Ramas_Backend_AI_Financial_Agent.pdf
+﻿Manual_Ramas_Backend_AI_Financial_Agent.pdf
 *.docx
+venv/
+.env
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.DS_Store
+*.egg-info/
+.vscode/
+output/
