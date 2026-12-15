@@ -1,0 +1,29 @@
+.reconciliation-workspace h2 { font-size: 19px; margin: 8px 0; }
+.reconciliation-workspace h3 { font-size: 15px; }
+.reconciliation-workspace .management-card p { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 6px; }
+.recon-tabs, .recon-filters, .recon-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.recon-tabs button, .recon-stats button, .recon-filters input, .recon-filters select, .recon-review textarea {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.recon-tabs button[aria-pressed="true"], .recon-stats button[aria-pressed="true"] { border-color: var(--green); color: var(--green); background: var(--mint); }
+.recon-stats { margin-top: 16px; }
+.recon-stats strong { display: block; font-size: 19px; text-align: left; }
+.recon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.recon-box { border: 1px solid var(--line); background: var(--bg); padding: 15px; border-radius: 10px; min-width: 0; overflow-wrap: anywhere; }
+.recon-file { display: grid; gap: 9px; font-size: 13px; }
+.recon-file svg { color: var(--green); }
+.recon-file input { width: 100%; }
+.recon-history { padding-left: 19px; font-size: 13px; }
+.recon-history li { margin-bottom: 12px; }
+.recon-history small { display: block; color: var(--muted); }
+.recon-review { margin-top: 0; }
+.reconciliation-workspace td { font-size: 12px; }
+.reconciliation-workspace tbody tr { cursor: default; }
+.reconciliation-workspace button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 760px) { .recon-grid { grid-template-columns: 1fr; } }
