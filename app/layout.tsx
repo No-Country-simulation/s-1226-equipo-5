@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
 
 export const metadata: Metadata = {
-  title: "Nexo | Conciliación inteligente",
+  title: "AI Financial | Conciliación inteligente",
   description: "Operaciones financieras claras, rápidas y sin fricción.",
 };
 

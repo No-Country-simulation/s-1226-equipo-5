@@ -1,3 +1,53 @@
+.login-entry {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 68% 5%, #e3f4ed, transparent 68%), var(--bg);
+}
+
+.login-entry-header {
+  min-height: 72px;
+  padding: 12px max(24px, calc((100% - 1120px) / 2));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+
+.login-entry-header .financial-logo { font-size: 21px; }
+.login-entry-header .login-register { white-space: nowrap; }
+@media (max-width: 860px) {
+  .login-entry-header { flex-wrap: wrap; }
+  .login-entry-header .regional-controls { order: 1; flex: 0 0 100%; }
+}
+.login-register {
+  background: #e7f5ee;
+  color: #125941;
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.login-register:hover { background: #d6eee2; }
+
+.login-entry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 72px);
+  max-width: 1168px;
+  min-height: calc(100dvh - 72px);
+  margin: 0 auto;
+  padding: 35px 24px;
+}
+
+.login-entry-grid .login-card { width: 100%; justify-self: center; }
+
+@media (max-width: 780px) {
+  .login-entry-grid { grid-template-columns: minmax(0, 1fr); align-content: center; padding: 24px 16px; }
+}
+
 .login-page {
   min-height: 100dvh;
   display: grid;
@@ -12,15 +62,143 @@
   box-shadow: var(--shadow);
 }
 
-.login-icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--mint);
-  color: var(--green);
-  margin-bottom: 16px;
+.login-heading {
+  text-align: center;
+}
+
+.login-heading .financial-logo {
+  margin-bottom: 19px;
+}
+
+.financial-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  color: #123f32;
+  font: 800 clamp(24px, 7vw, 32px)/1 var(--font-manrope), sans-serif;
+  letter-spacing: -.045em;
+  white-space: nowrap;
+}
+
+.financial-character {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 1.55em;
+  aspect-ratio: 1;
+  border-radius: .48em;
+  background: linear-gradient(145deg, #218567, #103e34);
+  box-shadow: inset 0 0 0 1px #ffffff28;
+  animation: financial-float 4s ease-in-out infinite;
+}
+
+.financial-bars {
+  position: absolute;
+  inset: 18% 23% 44%;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.financial-holiday-hat {
+  position: absolute;
+  z-index: 1;
+  top: -.29em;
+  right: -.19em;
+  width: .83em;
+  height: .48em;
+  transform: rotate(22deg);
+}
+.financial-holiday-hat::before {
+  content: "";
+  position: absolute;
+  inset: 0 10% 20%;
+  background: #cc233e;
+  border-radius: 85% 96% 16% 18%;
+  transform: skewX(19deg);
+}
+.financial-holiday-hat::after {
+  content: "";
+  position: absolute;
+  inset: auto 7% 0;
+  height: 28%;
+  border-radius: 999px;
+  background: #fff9f2;
+}
+.financial-holiday-hat i {
+  position: absolute;
+  right: 0;
+  bottom: 25%;
+  width: 24%;
+  aspect-ratio: 1;
+  z-index: 1;
+  border-radius: 50%;
+  background: #fff9f2;
+}
+
+.financial-bars i {
+  width: 23%;
+  height: 45%;
+  border-radius: 2px;
+  background: #a5edcc;
+  transform-origin: bottom;
+  animation: financial-grow 4s ease-in-out infinite;
+}
+
+.financial-bars i:nth-child(2) { height: 72%; animation-delay: .12s; }
+.financial-bars i:nth-child(3) { height: 100%; animation-delay: .24s; }
+
+.financial-face {
+  position: absolute;
+  inset: 66% 25% 17%;
+}
+
+.financial-face::before,
+.financial-face::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #f5fff8;
+  animation: financial-blink 4s ease-in-out infinite;
+}
+
+.financial-face::before { left: 0; }
+.financial-face::after { right: 0; }
+
+.financial-face {
+  background: radial-gradient(ellipse at 50% 15%, transparent 48%, #f5fff8 53% 66%, transparent 70%) center top / 38% 76% no-repeat;
+}
+
+.topbar .financial-logo-compact {
+  font-size: 17px;
+  margin-right: 12px;
+}
+
+@keyframes financial-float {
+  0%, 78%, 100% { transform: translateY(0); }
+  88% { transform: translateY(-.08em) rotate(-4deg); }
+}
+
+@keyframes financial-grow {
+  0%, 72%, 100% { transform: scaleY(1); }
+  83% { transform: scaleY(.65); }
+  91% { transform: scaleY(1.08); }
+}
+
+@keyframes financial-blink {
+  0%, 59%, 65%, 100% { transform: scaleY(1); }
+  62% { transform: scaleY(.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .financial-character, .financial-bars i, .financial-face::before, .financial-face::after { animation: none; }
+}
+
+@media (max-width: 760px) {
+  .topbar .financial-wordmark { display: none; }
 }
 
 .login-card h1 {
@@ -122,15 +300,38 @@
 }
 
 .clara-mascot {
+  position: relative;
   display: block;
-  object-fit: cover;
   flex: none;
   width: 33px;
   height: 33px;
   border-radius: 50%;
   background: #e4f5ee;
-  overflow: hidden;
   animation: clara-wave 2.8s ease-in-out infinite;
+}
+
+.clara-mascot > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.assistant-panel header .clara-mascot { margin-top: 0; }
+.ai-fab .clara-mascot, .ai-fab .clara-mascot .financial-holiday-hat { display: block; }
+.clara-mascot .financial-holiday-hat {
+  top: -14%;
+  right: -4%;
+  width: 59%;
+  height: 39%;
+  margin: 0;
+}
+.assistant-panel header .clara-mascot .financial-holiday-hat i {
+  width: 24%;
+  height: auto;
+  margin: 0;
+  background: #fff9f2;
 }
 
 .clara-composer {

@@ -1,28 +1,40 @@
 "use client";
 
+import { T, useRegional } from "./regional";
+
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowLeft, FileUp, Play } from "lucide-react";
-import { demoOperations, demoPayments, parseRecords, reconcile, reconciliationKey, statuses, type Batch, type RecordEntry, type Status } from "./reconciliation";
+import { classification, currencies, demoOperations, demoPayments, financialColumns, normalizeRecord, parseRecords, paymentStates, reconcile, reconciliationKey, statuses, type Batch, type Rates, type RecordEntry, type Result, type Status } from "./reconciliation";
+import { readFinancialFile, summarize } from "./financial-files";
+import { ActivitySummary } from "./activity-summary";
+import { OperationReports } from "./operation-reports";
 import "./reconciliation.css";
 
 type Source = { name: string; records: RecordEntry[] };
-const changed = "nexo:reconciliation";
+export const reconciliationChanged = "nexo:reconciliation";
 const empty = "[]";
-const dateTime = new Intl.DateTimeFormat("es-MX", { dateStyle: "short", timeStyle: "short" });
 
-function subscribe(callback: () => void) {
-  window.addEventListener(changed, callback);
+export function subscribeToReconciliation(callback: () => void) {
+  window.addEventListener(reconciliationChanged, callback);
   window.addEventListener("storage", callback);
   return () => {
-    window.removeEventListener(changed, callback);
+    window.removeEventListener(reconciliationChanged, callback);
     window.removeEventListener("storage", callback);
   };
 }
 
-export function ReconciliationWorkspace({ organizationId, currency, reviewer }: { organizationId: string; currency: string; reviewer: string }) {
+const views = ["Carga", "Resultados", "Historial", "Indicadores", "Reportes"] as const;
+type WorkspaceView = typeof views[number];
+const decisions: Status[] = ["Pendiente de revisión", "Conciliada", "Rechazada"];
+
+export function ReconciliationWorkspace({ organizationId, currency, reviewer, canDecide, initialView = "Carga" }: {
+  organizationId: string; currency: string; reviewer: string; canDecide: boolean; initialView?: WorkspaceView;
+}) {
+  const { t, locale, timeZone } = useRegional();
+  const dateTime = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "short", timeStyle: "short" });
   const key = reconciliationKey(organizationId);
-  const batches = JSON.parse(useSyncExternalStore(subscribe, () => localStorage.getItem(key) ?? empty, () => empty)) as Batch[];
-  const [view, setView] = useState<"Carga" | "Resultados" | "Historial">("Carga");
+  const batches = JSON.parse(useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(key) ?? empty, () => empty)) as Batch[];
+  const [view, setView] = useState<WorkspaceView>(initialView);
   const [payments, setPayments] = useState<Source | null>(null);
   const [operations, setOperations] = useState<Source | null>(null);
   const [batchId, setBatchId] = useState("");
@@ -30,28 +42,36 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer }: 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [notice, setNotice] = useState("");
+  const [filterCurrency, setFilterCurrency] = useState("");
+  const [filterDate, setFilterDate] = useState("");
+  const [filterCustomer, setFilterCustomer] = useState("");
+  const [rates, setRates] = useState<Rates>({ MXN: 1 });
+  const [reading, setReading] = useState(0);
   const batch = batches.find(({ id }) => id === batchId) ?? batches[0];
   const result = batch?.results.find((item) => item.key === selected);
-  const money = new Intl.NumberFormat("es-MX", { style: "currency", currency });
-  const visible = batch?.results.filter((item) => (!filter || item.status === filter) &&
-    [item.payment?.id, item.operation?.id, item.payment?.reference, item.operation?.reference]
-      .some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))) ?? [];
-
+  const money = (amount: number, unit = currency) => new Intl.NumberFormat(locale, { style: "currency", currency: unit }).format(amount / 100);
+  const visible = batch?.results.filter((item) => {
+    const records = [item.payment, item.operation];
+    return (!filter || item.status === filter || classification(item) === filter) && records.some((record) => record &&
+      (!filterCurrency || record.currency === filterCurrency) && (!filterDate || record.date === filterDate) &&
+      (!filterCustomer || record.customer?.includes(filterCustomer.trim().toUpperCase())) &&
+      [record.id, record.reference, record.invoice].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase())));
+  }) ?? [];
   function persist(next: Batch[]) {
     localStorage.setItem(key, JSON.stringify(next));
-    window.dispatchEvent(new Event(changed));
+    window.dispatchEvent(new Event(reconciliationChanged));
   }
 
   async function importFile(file: File | undefined, setSource: (source: Source | null) => void) {
     setNotice("");
     setSource(null);
     if (!file) return;
+    setReading((current) => current + 1);
     try {
-      if (file.size > 2_000_000) throw new Error("El archivo excede el límite de 2 MB.");
-      setSource({ name: file.name, records: parseRecords(await file.text()) });
+      setSource({ name: file.name, records: await readFinancialFile(file) });
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo leer el archivo.");
-    }
+    } finally { setReading((current) => current - 1); }
   }
 
   function run() {
@@ -59,8 +79,9 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer }: 
     const entry = {
       id: crypto.randomUUID(), date: new Date().toISOString(),
       payments: payments.name, operations: operations.name,
+      reviewer, rates, paymentRecords: payments.records,
       operationRecords: operations.records,
-      results: reconcile(payments.records, operations.records),
+      results: reconcile(payments.records, operations.records, rates),
     };
     try {
       persist([entry, ...batches]);
@@ -79,12 +100,12 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer }: 
     event.preventDefault();
     if (!batch || !result) return;
     const data = new FormData(event.currentTarget);
-    const status = data.get("status") as Status;
+    const status = canDecide ? data.get("status") as Status : result.status;
     const note = String(data.get("note") ?? "").trim();
-    if (!statuses.includes(status) || !note) return;
+    if ((canDecide && !decisions.includes(status)) || !note) return;
     const operationLine = Number(data.get("operation"));
-    const operation = data.has("operation") ? batch.operationRecords?.find((item) => item.line === operationLine) : result.operation;
-    if (status === "Conciliada" && (!result.payment?.id || !operation?.id || !operation.date || !operation.cents ||
+    const operation = data.has("operation") && operationLine !== result.operation?.line ? batch.operationRecords?.find((item) => item.line === operationLine) : result.operation;
+    if (canDecide && status === "Conciliada" && (!result.payment?.id || !operation?.id || !operation.date || !operation.cents ||
       batch.results.some((item) => item.key !== result.key && item.status === "Conciliada" &&
         (item.operation?.id === operation.id || item.payment?.id === result.payment?.id)))) {
       setNotice("Para conciliar se requieren un pago y una operación que no estén conciliados en otro caso.");
@@ -101,95 +122,159 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer }: 
     }
   }
 
+  function correct(event: FormEvent<HTMLFormElement>, side: "payment" | "operation") {
+    event.preventDefault();
+    const current = result?.[side];
+    if (!batch || !result || !current || !canDecide) return;
+    const data = new FormData(event.currentTarget);
+    const normalized = normalizeRecord(Object.fromEntries(financialColumns.map((key) => [key, String(data.get(key) ?? "")])), current.line);
+    if (normalized.issues?.length) { setNotice(`Campos inválidos: ${normalized.issues.join(", ")}.`); return; }
+    const correction = { ...normalized, original: current.original };
+    const status = "Pendiente de revisión" as const;
+    const updated = { ...result, [side]: correction, status, history: [...result.history, {
+      date: new Date().toISOString(), status, note: `${reviewer} · Corrección: ${String(data.get("nota") ?? "").trim()} · ${JSON.stringify(normalized.original)}`,
+    }] };
+    try {
+      persist(batches.map((item) => item.id === batch.id ? { ...item, results: item.results.map((row) => row.key === result.key ? updated : row) } : item));
+      setNotice("Corrección guardada. El registro original sigue disponible.");
+    } catch { setNotice("No se pudo guardar la revisión."); }
+  }
+
   function openBatch(id: string) {
     setBatchId(id);
     setSelected("");
     setFilter("");
+    setFilterCurrency("");
+    setFilterDate("");
+    setFilterCustomer("");
     setSearch("");
     setNotice("");
     setView("Resultados");
   }
 
+  const filters = batch && <div className="recon-filters">
+    <input aria-label={t("Buscar por ID o referencia")} placeholder={t("Buscar por ID o referencia")} value={search} onChange={(event) => setSearch(event.target.value)} />
+    <select aria-label={t("Filtrar por estado")} value={filter} onChange={(event) => setFilter(event.target.value)}><option value="">{t("Todos los estados")}</option>{[...new Set(batch.results.flatMap((item) => [classification(item), item.status]))].map((status) => <option key={status} value={status}>{t(status)}</option>)}</select>
+    <input type="date" aria-label="Fecha de operación" value={filterDate} onChange={(event) => setFilterDate(event.target.value)} />
+    <select aria-label="Moneda" value={filterCurrency} onChange={(event) => setFilterCurrency(event.target.value)}><option value="">{t("Todas las monedas")}</option>{currencies.map((unit) => <option key={unit}>{unit}</option>)}</select>
+    <input aria-label="Identificador del cliente" placeholder="ID del cliente" value={filterCustomer} onChange={(event) => setFilterCustomer(event.target.value)} />
+  </div>;
+
   return <div className="page reconciliation-workspace">
-    <section className="welcome"><div><h1>Procesar conciliación</h1><p>Carga archivos, compara los registros y da seguimiento a cada excepción.</p></div></section>
-    <div className="recon-tabs" aria-label="Vistas de conciliación">
-      {(["Carga", "Resultados", "Historial"] as const).map((item) => <button key={item} aria-pressed={view === item} onClick={() => { setView(item); setNotice(""); setSelected(""); }}>{item}</button>)}
-    </div>
+    {initialView !== "Indicadores" && <section className="welcome"><div><h1><T s={initialView === "Reportes" ? "Reportes" : "Procesar conciliación"} /></h1>{initialView !== "Reportes" && <p><T s="Carga archivos, compara los registros y da seguimiento a cada excepción." /></p>}</div></section>}
+    {initialView !== "Indicadores" && initialView !== "Reportes" && <div className="recon-tabs" aria-label="Vistas de conciliación">
+      {views.map((item) => <button key={item} aria-pressed={view === item} onClick={() => { setView(item); setNotice(""); setSelected(""); }}>{t(item)}</button>)}
+    </div>}
     {view === "Carga" && <section className="card management-card">
-      <h2>Cargar pagos y operaciones</h2>
-      <p>Formato CSV separado por comas. Usa las columnas <code>id,referencia,fecha,importe</code>, fechas AAAA-MM-DD e importes con punto decimal. Moneda del espacio: {currency}.</p>
+      <h2><T s="Cargar pagos y operaciones" /></h2>
+      <p>CSV o Excel (.xlsx). <code>{financialColumns.join(", ")}</code></p>
+      <p>Monedas: MXN, ARS y COP. Estados admitidos: {paymentStates.join(", ")}.</p>
       <div className="recon-grid">
-        <SourceInput label="Pagos recibidos" source={payments} onChange={(file) => void importFile(file, setPayments)} />
-        <SourceInput label="Operaciones registradas" source={operations} onChange={(file) => void importFile(file, setOperations)} />
+        <SourceInput label="Fuente A · Facturación y cuentas por cobrar" source={operations} reading={!!reading} onChange={(file) => void importFile(file, setOperations)} />
+        <SourceInput label="Fuente B · Movimientos bancarios y pagos" source={payments} reading={!!reading} onChange={(file) => void importFile(file, setPayments)} />
       </div>
+      <fieldset className="recon-rates">
+        <legend><T s="Tasas de cambio de prueba · MXN por unidad" /></legend>
+        {currencies.map((unit) => <label key={unit}>{unit}<input type="number" min="0" step="any" value={rates[unit] ?? ""} readOnly={unit === "MXN"} onChange={(event) => {
+          const value = event.target.valueAsNumber;
+          setRates((current) => ({ ...current, [unit]: Number.isFinite(value) && value > 0 ? value : undefined }));
+        }} /></label>)}
+      </fieldset>
       <div className="member-actions">
         <button className="secondary-btn" onClick={() => {
-          setPayments({ name: "Pagos de ejemplo", records: parseRecords(demoPayments) });
-          setOperations({ name: "Operaciones de ejemplo", records: parseRecords(demoOperations) });
+          setPayments({ name: "Pagos de ejemplo", records: parseRecords(demoPayments, true) });
+          setOperations({ name: "Operaciones de ejemplo", records: parseRecords(demoOperations, true) });
           setNotice("");
-        }}>Usar datos de prueba</button>
-        <button className="primary" disabled={!payments || !operations} onClick={run}><Play />Ejecutar conciliación</button>
+        }}><T s="Usar datos de prueba" /></button>
+        <button className="primary" disabled={!payments || !operations || !!reading} onClick={run}><Play /><T s="Ejecutar conciliación" /></button>
       </div>
     </section>}
     {view === "Historial" && <section className="card management-card">
-      <h2>Historial de cargas</h2>
-      {!batches.length && <p>Todavía no has procesado archivos en esta organización.</p>}
+      <h2><T s="Historial de cargas" /></h2>
+      {!batches.length && <p><T s="Todavía no has procesado archivos en esta organización." /></p>}
       <ul className="team-list">{batches.map((item) => <li key={item.id}>
-        <div><strong>{item.payments} · {item.operations}</strong><p>{dateTime.format(new Date(item.date))} · {item.results.length} casos</p></div>
-        <button className="text-btn" onClick={() => openBatch(item.id)}>Ver resultados</button>
+        <div><strong>Fuente A · {item.operations} / Fuente B · {item.payments}</strong><p>{dateTime.format(new Date(item.date))} · {item.reviewer ?? "—"} · {item.results.length} <T s="casos" /> · {summarize(item.results).matched} conciliados</p></div>
+        <button className="text-btn" onClick={() => openBatch(item.id)}><T s="Ver resultados" /></button>
       </li>)}</ul>
     </section>}
-    {view === "Resultados" && (!batch ? <section className="card management-card"><h2>Sin resultados</h2><p>Procesa una carga para consultar las coincidencias y diferencias.</p></section> :
+    {view === "Resultados" && (!batch ? <section className="card management-card"><h2><T s="Sin resultados" /></h2><p><T s="Procesa una carga para consultar las coincidencias y diferencias." /></p></section> :
       result ? <section className="card management-card">
-        <button className="text-btn" onClick={() => { setSelected(""); setNotice(""); }}><ArrowLeft />Volver a resultados</button>
-        <h2>Detalle del caso</h2><p><strong>{result.status}</strong> · {result.reason}</p>
+        <button className="text-btn" onClick={() => { setSelected(""); setNotice(""); }}><ArrowLeft /><T s="Volver a resultados" /></button>
+        <h2><T s="Detalle del caso" /></h2><p><strong>{t(classification(result))} · {t(result.status)}</strong> · {t(result.reason)}</p>
+        {result.status !== "Conciliada" && <ReviewAnalysis key={result.key} result={result} repeated={batch.results.filter((item) => item.status === result.status).length} />}
         <div className="recon-grid">
-          {([["Pago recibido", result.payment], ["Operación registrada", result.operation]] as const).map(([label, record]) => <section className="recon-box" key={label}>
-            <h3>{label}</h3>
+          {([["Pago recibido", result.payment, "payment"], ["Operación registrada", result.operation, "operation"]] as const).map(([label, record, side]) => <section className="recon-box" key={label}>
+            <h3>{t(label)}</h3>
             {record ? <dl className="settings-details">
-              <div><dt>ID</dt><dd>{record.id || "Sin ID"}</dd></div>
-              <div><dt>Referencia</dt><dd>{record.reference || "Sin referencia"}</dd></div>
-              <div><dt>Fecha</dt><dd>{record.date || "Inválida o vacía"}</dd></div>
-              <div><dt>Importe</dt><dd>{record.cents === null ? "Inválido o vacío" : money.format(record.cents / 100)}</dd></div>
-            </dl> : <p>No hay un registro asociado.</p>}
+              <div><dt>ID</dt><dd>{record.id || t("Sin ID")}</dd></div>
+              <div><dt><T s="Referencia" /></dt><dd>{record.reference || t("Sin referencia")}</dd></div>
+              <div><dt><T s="Fecha" /></dt><dd>{record.date || t("Inválida o vacía")}</dd></div>
+              <div><dt><T s="Importe" /></dt><dd>{record.cents === null ? t("Inválido o vacío") : money(record.cents, record.currency)}</dd></div>
+              <div><dt>Factura</dt><dd>{record.invoice || "—"}</dd></div>
+              <div><dt><T s="Cliente" /></dt><dd>{record.customer || "—"}</dd></div>
+              <div><dt><T s="Estado en origen" /></dt><dd>{record.paymentStatus || "—"}</dd></div>
+            </dl> : <p><T s="No hay un registro asociado." /></p>}
+            {record?.original && <details><summary><T s="Ver registro original" /></summary><dl className="settings-details">{Object.entries(record.original).map(([field, value]) => <div key={field}><dt>{field}</dt><dd>{value || "—"}</dd></div>)}</dl></details>}
+            {canDecide && record && <details><summary><T s="Corregir datos" /></summary>
+              <form className="management-form" onSubmit={(event) => correct(event, side)}>
+                {Object.entries({ id: record.id, factura: record.invoice, fecha: record.date, importe: record.cents === null ? "" : String(record.cents / 100), moneda: record.currency, cliente: record.customer, referencia: record.reference, estado: record.paymentStatus })
+                  .map(([field, value]) => <label key={field}>{field}<input name={field} defaultValue={value ?? ""} required maxLength={120} /></label>)}
+                <label><T s="Observación" /><textarea name="nota" required maxLength={500} /></label>
+                <button className="primary"><T s="Guardar corrección" /></button>
+              </form>
+            </details>}
           </section>)}
         </div>
         <div className="recon-grid">
-          <section><h3>Historial del caso</h3><ol className="recon-history">{result.history.map((item, index) => <li key={index}><strong>{item.status}</strong><small>{dateTime.format(new Date(item.date))}</small><p>{item.note}</p></li>)}</ol></section>
+          <section><h3><T s="Historial del caso" /></h3><ol className="recon-history">{result.history.map((item, index) => <li key={index}><strong>{t(item.status)}</strong><small>{dateTime.format(new Date(item.date))}</small><p>{t(item.note)}</p></li>)}</ol></section>
           <form className="management-form recon-review" onSubmit={review}>
-            <h3>Registrar revisión manual</h3>
-            {result.payment && batch.operationRecords && <label>Operación asociada
+            <h3><T s="Registrar revisión manual" /></h3>
+            {canDecide && result.payment && batch.operationRecords && <label>Operación asociada
               <select name="operation" defaultValue={result.operation?.line ?? ""} key={result.operation?.line ?? "none"}>
-                <option value="">Sin asociar</option>
+                <option value="">{t("Sin asociar")}</option>
                 {batch.operationRecords.filter((item) => item.id).map((item) => <option value={item.line} key={item.line}>{item.id} · {item.reference} · fila {item.line}</option>)}
               </select>
             </label>}
-            <label>Resultado<select name="status" defaultValue={result.status} key={result.status}>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
-            <label>Motivo<textarea name="note" required maxLength={500} rows={3} /></label>
-            <button className="primary">Guardar revisión</button>
+            {canDecide && <label><T s="Decisión" /><select name="status" defaultValue="Pendiente de revisión" key={result.status}><option value="Pendiente de revisión"><T s="Enviar a revisión" /></option><option value="Conciliada"><T s="Aprobar conciliación" /></option><option value="Rechazada"><T s="Rechazar conciliación" /></option></select></label>}
+            <label><T s="Motivo" /><textarea name="note" required maxLength={500} rows={3} /></label>
+            <button className="primary"><T s="Guardar revisión" /></button>
           </form>
         </div>
       </section> : <section className="card management-card">
-        <h2>Resultados de conciliación</h2>
-        <p>{batch.payments} · {batch.operations} · {batch.results.length} casos</p>
-        <div className="recon-stats">{statuses.map((status) => <button key={status} aria-pressed={filter === status} onClick={() => setFilter(filter === status ? "" : status)}><strong>{batch.results.filter((item) => item.status === status).length}</strong>{status}</button>)}</div>
-        <div className="recon-filters">
-          <input aria-label="Buscar por ID o referencia" placeholder="Buscar por ID o referencia" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <select aria-label="Filtrar por estado" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="">Todos los estados</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select>
-        </div>
-        <div className="table-wrap"><table><thead><tr><th>Pago</th><th>Operación</th><th>Estado</th><th>Motivo del motor</th><th>Detalle</th></tr></thead>
-          <tbody>{visible.map((item) => <tr key={item.key}><td>{item.payment?.id || "—"}</td><td>{item.operation?.id || "—"}</td><td>{item.status}</td><td>{item.reason}</td><td><button className="text-btn" onClick={() => { setSelected(item.key); setNotice(""); }}>Abrir caso</button></td></tr>)}</tbody>
+        <h2><T s="Resultados de conciliación" /></h2>
+        <p>{batch.payments} · {batch.operations} · {batch.results.length} <T s="casos" /></p>
+        <div className="recon-stats">{statuses.map((status) => <button key={status} aria-pressed={filter === status} onClick={() => setFilter(filter === status ? "" : status)}><strong>{batch.results.filter((item) => item.status === status).length}</strong>{t(status)}</button>)}</div>
+        {filters}
+        <div className="table-wrap"><table><thead><tr><th><T s="Pago" /></th><th><T s="Operación" /></th><th><T s="Estado" /></th><th><T s="Motivo del motor" /></th><th><T s="Detalle" /></th></tr></thead>
+          <tbody>{visible.map((item) => <tr key={item.key}><td>{item.payment?.id || "—"}</td><td>{item.operation?.id || "—"}</td><td>{t(classification(item))} · {t(item.status)}</td><td>{t(item.reason)}</td><td><button className="text-btn" onClick={() => { setSelected(item.key); setNotice(""); }}><T s="Abrir caso" /></button></td></tr>)}</tbody>
         </table></div>
-        {!visible.length && <p>No hay casos para esos filtros.</p>}
+        {!visible.length && <p><T s="No hay casos para esos filtros." /></p>}
       </section>)}
-    {notice && <p className="save-message" role="status">{notice}</p>}
+    {view === "Indicadores" && <ActivitySummary batches={batches} />}
+    {view === "Reportes" && <OperationReports batches={batches} />}
+    {notice && <p className="save-message" role="status">{t(notice)}</p>}
   </div>;
 }
 
-function SourceInput({ label, source, onChange }: { label: string; source: Source | null; onChange: (file?: File) => void }) {
-  const incomplete = source?.records.filter((item) => !item.id || !item.reference || !item.date || item.cents === null || item.cents <= 0).length ?? 0;
-  return <label className="recon-box recon-file"><FileUp aria-hidden="true" /><strong>{label}</strong>
-    <input type="file" accept=".csv,text/csv" onChange={(event) => { onChange(event.target.files?.[0]); event.target.value = ""; }} />
-    {source && <small>{source.name} · {source.records.length} registros · {incomplete} con campos inválidos</small>}
-  </label>;
+function SourceInput({ label, source, reading, onChange }: { label: string; source: Source | null; reading: boolean; onChange: (file?: File) => void }) {
+  const invalid = source?.records.filter((item) => item.issues?.length) ?? [];
+  const duplicates = source ? source.records.length - new Set(source.records.map((item) => item.id)).size : 0;
+  return <section className="recon-box recon-file">
+    <label><FileUp aria-hidden="true" /><strong><T s={label} /></strong>
+      <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={reading} onChange={(event) => { onChange(event.target.files?.[0]); event.target.value = ""; }} />
+    </label>
+    {source && <small>{source.name} · {source.records.length} registros · {invalid.length} con campos inválidos · {duplicates} ID repetidos</small>}
+    {!!invalid.length && <details><summary><T s="Ver errores por fila" /></summary><ul>{invalid.map((item) => <li key={item.line}>Fila {item.line}: {item.issues?.join(", ")}</li>)}</ul></details>}
+  </section>;
+}
+
+function ReviewAnalysis({ result, repeated }: { result: Result; repeated: number }) {
+  const { t } = useRegional();
+  const priority = ["Duplicada", "Rechazada", "Diferencia de importe", "Pago parcial"].includes(result.status) ? "Alta" : "Normal";
+  return <section className="recon-box recon-analysis">
+    <h3>{t("Revisión asistida")}</h3>
+    <p>{t("Prioridad")}: {t(priority)} · {repeated} {t("casos")}</p>
+    <p>{t(result.reason)}</p>
+    <p>{t("Análisis de Gemini pendiente de conexión con el backend.")}</p>
+  </section>;
 }

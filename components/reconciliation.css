@@ -27,3 +27,30 @@
 .reconciliation-workspace tbody tr { cursor: default; }
 .reconciliation-workspace button:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 760px) { .recon-grid { grid-template-columns: 1fr; } }
+.workspace-overview-heading { padding-bottom: 0; }
+.workspace-overview-heading .welcome { margin-bottom: 0; }
+.recon-rates { margin: 0 0 15px; display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.recon-rates label, .recon-batch { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.recon-rates input { width: 95px; }
+.recon-file label { display: grid; gap: 8px; }
+.recon-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin: 16px 0; }
+.recon-metrics strong { display: block; margin-top: 5px; font-size: 21px; }
+.recon-metrics span { font-size: 12px; }
+.recon-history progress { display: block; width: 100%; accent-color: var(--green); }
+.recon-analysis { margin-top: 12px; }
+.recon-analysis button { margin-top: 8px; padding: 6px 9px; }
+.recon-analysis-result { white-space: pre-wrap; }
+.activity-summary-heading { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.activity-summary-heading label { display: grid; gap: 5px; font-size: 13px; }
+.activity-summary-heading input { border: 1px solid var(--line); border-radius: 8px; padding: 7px; }
+.activity-trend { display: flex; align-items: end; gap: clamp(2px, .5vw, 8px); height: 136px; margin: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.activity-trend-day { flex: 1; height: 100%; display: flex; align-items: end; position: relative; justify-content: center; min-width: 0; }
+.activity-trend-day > span { display: block; width: 100%; max-width: 48px; border-radius: 4px 4px 0 0; background: var(--green); }
+.activity-trend-day small { position: absolute; bottom: -17px; color: var(--muted); font-size: 10px; }
+.activity-breakdown { list-style: none; padding: 0; display: grid; gap: 8px; margin: 12px 0 0; }
+.activity-breakdown li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; font-size: 12px; }
+.activity-breakdown progress { grid-column: 1 / -1; width: 100%; height: 7px; accent-color: var(--green); }
+.report-detail { margin-top: 16px; }
+.report-detail td { white-space: normal; }
+.report-currency-charts { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.report-currency-charts li + li progress { accent-color: #6b668b; }
