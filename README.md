@@ -11,6 +11,8 @@ npm run dev
 
 Abre [http://localhost:3000](http://localhost:3000).
 
+Si la página no abre, ejecuta `npm run dev` desde la carpeta del proyecto y abre la URL que Next.js muestra bajo **Local**. Mantén esa terminal abierta mientras uses la aplicación.
+
 ## Registro y recuperación
 
 El registro, la sesión y la gestión de usuarios son simulaciones en el navegador. Usa las cuentas de demostración y datos de prueba. La recuperación muestra un enlace de prueba en la misma pestaña. Conecta estas pantallas a la autenticación y al envío de correo del backend del equipo cuando esté disponible.
