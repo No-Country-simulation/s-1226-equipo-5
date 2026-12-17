@@ -1,6 +1,6 @@
-# Nexo — Conciliación inteligente
+# AI Financial Agent — Frontend
 
-MVP frontend para el equipo de operaciones de una fintech B2B enfocada en pymes ferreteras de LATAM. Nexo centraliza movimientos, sugiere coincidencias y ayuda a resolver excepciones de conciliación.
+Base Next.js con App Router, TypeScript, ESLint y Recharts para un MVP de conciliación de pagos orientado a pymes ferreteras de LATAM.
 
 ## Ejecutar localmente
 
@@ -13,11 +13,21 @@ Abre [http://localhost:3000](http://localhost:3000).
 
 Si la página no abre, ejecuta `npm run dev` desde la carpeta del proyecto y abre la URL que Next.js muestra bajo **Local**. Mantén esa terminal abierta mientras uses la aplicación.
 
-## Registro y recuperación
+## Estructura e integración del Sprint 1
 
-El registro, la sesión y la gestión de usuarios son simulaciones en el navegador. Usa las cuentas de demostración y datos de prueba. La recuperación muestra un enlace de prueba en la misma pestaña. Conecta estas pantallas a la autenticación y al envío de correo del backend del equipo cuando esté disponible.
+- `src/app/` contiene las rutas, el layout y la pantalla de error.
+- `src/components/` contiene la interfaz y los componentes reutilizables.
+- `src/services/` contiene el cliente HTTP y el adaptador de autenticación.
+- `src/types/` contiene los tipos compartidos.
+- `public/` contiene los recursos estáticos.
 
-## Incluye
+Copia `.env.example` a `.env.local` para conectar FastAPI. `NEXT_PUBLIC_API_URL` es una URL pública. Configura `NEXT_PUBLIC_AUTH_LOGIN_PATH` y `NEXT_PUBLIC_AUTH_SESSION_PATH` cuando BE1 confirme las rutas y el contrato. El adaptador provisional envía `{ email, password }` por JSON, espera que FastAPI establezca la cookie de sesión y consulta el estado de sesión antes de continuar. El backend debe permitir solicitudes con credenciales desde el origen del frontend si son distintos. Confirma el formato, el mecanismo de sesión y CORS con BE1 antes de habilitar el acceso. Mantén claves y credenciales privadas fuera de las variables `NEXT_PUBLIC_*`.
+
+Mientras BE1 prepara la autenticación, la ruta `/` abre la pantalla de acceso de `/demo`. Deja el correo y la contraseña vacíos y pulsa **Iniciar sesión** para abrir el perfil administrador de prueba. Cuando esté lista la integración, configura `NEXT_PUBLIC_DEMO_ACCESS=false` para que `/` vuelva a dirigir a `/login` (RF-01). Reinicia Next.js tras cambiar la configuración. `/workspace` comprueba la sesión y sirve de base para los módulos posteriores. Ejecuta `npm run lint` y `npm run build` para verificar los cambios.
+
+## Prototipo del MVP
+
+La ruta `/demo` conserva las pantallas construidas anteriormente para validar el MVP con datos de prueba. Tiene una sesión independiente que se simula en el navegador. El registro y la recuperación de prueba viven bajo `/demo`.
 
 - Dashboard operativo con métricas y alertas.
 - Bandeja de conciliación con búsqueda y filtros.
