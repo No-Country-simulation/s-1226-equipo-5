@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { classifyActivity, activityPeriods, localDate, type ActivityPeriod } from "./activity-summary-data";
 import { type Batch } from "./reconciliation";
 import { useRegional } from "./regional";
@@ -14,7 +15,7 @@ export function ActivitySummary({ batches }: { batches: Batch[] }) {
   const number = new Intl.NumberFormat(locale);
   const date = new Intl.DateTimeFormat(locale, { timeZone: "UTC", day: "numeric", month: "short" });
   const formatDate = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
-  const maximum = Math.max(1, ...days.map((day) => day.total));
+  const series = days.map((day) => ({ label: formatDate(day.date), total: day.total }));
 
   return (
     <section className="card management-card activity-summary">
@@ -41,13 +42,15 @@ export function ActivitySummary({ batches }: { batches: Batch[] }) {
         <div className="recon-grid">
           <section className="recon-box">
             <h3>{t("Evolución de operaciones")}</h3>
-            <div className="activity-trend" role="img" aria-label={days.map((day) => `${formatDate(day.date)}: ${day.total}`).join(", ")}>
-              {days.map((day, index) => (
-                <div key={day.date} className="activity-trend-day" title={`${formatDate(day.date)} · ${number.format(day.total)} ${t("casos")}`}>
-                  <span style={{ height: `${day.total / maximum * 100}%` }} />
-                  {(days.length <= 7 || index % 7 === 0 || index === days.length - 1) && <small>{Number(day.date.slice(-2))}</small>}
-                </div>
-              ))}
+            <div style={{ width: "100%", minWidth: 0, height: 170 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart data={series} accessibilityLayer>
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={18} />
+                  <YAxis allowDecimals={false} width={30} tick={{ fontSize: 10 }} />
+                  <Tooltip />
+                  <Bar dataKey="total" fill="var(--green)" name={t("Casos")} maxBarSize={44} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </section>
           <section className="recon-box">

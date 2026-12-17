@@ -8,7 +8,7 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import "./management.css";
-import { authSnapshot, subscribeAuth, login, logout, saveUser, type Identity, type ManagedUser } from "./demo-auth";
+import { authSnapshot, initialAuthSnapshot, subscribeAuth, login, logout, saveUser, type Identity, type ManagedUser } from "./demo-auth";
 import { ReconciliationWorkspace, subscribeToReconciliation } from "./reconciliation-workspace";
 import { summarize } from "./financial-files";
 import { answerClara } from "./clara-answers";
@@ -76,15 +76,18 @@ function saveWorkspace(changes: Partial<typeof initialWorkspace>) {
   window.dispatchEvent(new Event(storageKey));
 }
 
-export function Dashboard() {
-  const snapshot = useSyncExternalStore(subscribeAuth, authSnapshot, () => "null");
+export function Dashboard({ preview = false }: { preview?: boolean }) {
+  const [entered, setEntered] = useState(false);
+  const snapshot = useSyncExternalStore(subscribeAuth, () => authSnapshot(preview), () => initialAuthSnapshot(preview));
   const session = JSON.parse(snapshot) as { identity: Identity; users: ManagedUser[] } | null;
   return <RegionalProvider>
-    {session ? <WorkspaceDashboard key={session.identity.email} identity={session.identity} users={session.users} /> : <Login />}
+    {session && (!preview || entered)
+      ? <WorkspaceDashboard key={session.identity.email} identity={session.identity} users={session.users} preview={preview} onExit={preview ? () => setEntered(false) : logout} />
+      : <Login onEnterPreview={preview ? () => setEntered(true) : undefined} />}
   </RegionalProvider>;
 }
 
-function Login() {
+function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
   const { t } = useRegional();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -92,6 +95,10 @@ function Login() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (onEnterPreview) {
+      onEnterPreview();
+      return;
+    }
     const data = new FormData(event.currentTarget);
     setError("");
     setPending(true);
@@ -109,20 +116,20 @@ function Login() {
       <header className="login-entry-header">
         <FinancialLogo compact />
         <RegionalControls clock />
-        <Link href="/registro" className="login-register">{t("Crear cuenta")}</Link>
+        <Link href="/demo/registro" className="login-register">{t("Crear cuenta")}</Link>
       </header>
       <main className="login-entry-grid">
-      <form className="card login-card" id="login-form" onSubmit={submit}>
+      <form className="card login-card" id="login-form" method="post" onSubmit={submit} noValidate={!!onEnterPreview}>
         <div className="login-heading">
           <FinancialLogo />
           <h1><T s="Iniciar sesión" /></h1>
         </div>
         <div className="login-fields">
-          <label><T s="Correo electrónico" /><input name="email" type="email" autoComplete="username" placeholder="nombre@empresa.com" required /></label>
+          <label><T s="Correo electrónico" /><input name="email" type="email" autoComplete="username" placeholder="nombre@empresa.com" required={!onEnterPreview} /></label>
           <div className="password-field">
             <label htmlFor="login-password"><T s="Contraseña" /></label>
             <div className="password-control">
-              <input id="login-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
+              <input id="login-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required={!onEnterPreview} />
               <button type="button" aria-label={t(showPassword ? "Ocultar contraseña" : "Mostrar contraseña")} aria-controls="login-password" onClick={() => setShowPassword(!showPassword)}>
                 {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
               </button>
@@ -131,8 +138,8 @@ function Login() {
           <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>
         </div>
         {error && <p className="login-error" role="alert">{t(error)}</p>}
-        <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : "Ingresar")} <ArrowRight aria-hidden="true" /></button>
-        <div className="login-links"><Link href="/recuperar"><T s="Olvidé mi contraseña" /></Link></div>
+        <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : onEnterPreview ? "Iniciar sesión" : "Ingresar")}</button>
+        <div className="login-links"><Link href="/demo/recuperar"><T s="Olvidé mi contraseña" /></Link></div>
       </form>
       <LoginCarousel />
       </main>
@@ -141,7 +148,9 @@ function Login() {
   );
 }
 
-function WorkspaceDashboard({ identity, users }: { identity: Identity; users: ManagedUser[] }) {
+function WorkspaceDashboard({ identity, users, preview, onExit }: {
+  identity: Identity; users: ManagedUser[]; preview: boolean; onExit: () => void;
+}) {
   const { t } = useRegional();
   const isAdmin = identity.role === "admin";
   const [view, setView] = useState<View>("Resumen");
@@ -198,7 +207,7 @@ function WorkspaceDashboard({ identity, users }: { identity: Identity; users: Ma
         <div className="sidebar-bottom">
           <button className="health connections-link" onClick={() => go("Conexiones")}><span><i /><T s="Fuentes de conciliación" /></span><small><T s="Ver estado de las 3 fuentes de demo" /></small></button>
           <div className="profile"><div className="avatar">{initials(displayName)}</div><div><span>{displayName}</span><small>{t(isAdmin ? "Administrador financiero" : "Analista de operaciones")}</small></div></div>
-          <button type="button" className="logout-button" onClick={logout}><T s="Cerrar sesión" /></button>
+          <button type="button" className="logout-button" onClick={onExit}><T s="Cerrar sesión" /></button>
         </div>
       </aside>
 
@@ -215,7 +224,7 @@ function WorkspaceDashboard({ identity, users }: { identity: Identity; users: Ma
               </section>}
             </div>
             <button className="help"><HelpCircle /><T s="Ayuda" /></button>
-            <button type="button" className="dashboard-logout" aria-label={t("Cerrar sesión")} onClick={logout}><LogOut aria-hidden="true" /><span><T s="Cerrar sesión" /></span></button>
+            <button type="button" className="dashboard-logout" aria-label={t("Cerrar sesión")} onClick={onExit}><LogOut aria-hidden="true" /><span><T s="Cerrar sesión" /></span></button>
           </div>
         </header>
         <div className="regional-bar"><RegionalControls clock /></div>
@@ -226,7 +235,7 @@ function WorkspaceDashboard({ identity, users }: { identity: Identity; users: Ma
           </section>
         </div>}
         {view === "Comercios" ? <Merchants /> :
-          view === "Equipo" ? isAdmin ? <Team users={users} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
+          view === "Equipo" ? isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
           view === "Conexiones" ? <Connections /> :
           view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} /> :
           <ReconciliationWorkspace
@@ -246,7 +255,7 @@ function WorkspaceDashboard({ identity, users }: { identity: Identity; users: Ma
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 
-function Team({ users }: { users: ManagedUser[] }) {
+function Team({ users, preview }: { users: ManagedUser[]; preview: boolean }) {
   const { t } = useRegional();
   const [editing, setEditing] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -259,7 +268,7 @@ function Team({ users }: { users: ManagedUser[] }) {
     setPending(true);
     setMessage("");
     try {
-      const problem = await saveUser(data);
+      const problem = await saveUser(data, preview);
       setMessage(problem ?? "Usuario guardado.");
       if (!problem) setEditing(null);
     } catch {

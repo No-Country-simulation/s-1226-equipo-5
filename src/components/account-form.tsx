@@ -52,7 +52,7 @@ export function AccountForm({ mode, token = "" }: { mode: Mode; token?: string }
         {complete ? <p role="status">{t(mode === "register" ? "Tu cuenta está lista. Ya puedes iniciar sesión."
           : mode === "forgot" ? "Tu enlace de demostración está listo."
           : "Tu contraseña se actualizó. Ya puedes iniciar sesión.")}</p> : (
-          <form onSubmit={submit}>
+          <form method="post" onSubmit={submit}>
             <p>{t(description)}</p>
             <div className="login-fields">
               {mode === "register" && <label><T s="Nombre completo" /><input name="name" autoComplete="name" required maxLength={80} /></label>}
@@ -69,8 +69,8 @@ export function AccountForm({ mode, token = "" }: { mode: Mode; token?: string }
         )}
         <div className="login-links">
           {recoveryLink && <Link href={recoveryLink}>Abrir enlace de recuperación</Link>}
-          <Link href="/"><T s="Volver a iniciar sesión" /></Link>
-          {mode === "reset" && !complete && <Link href="/recuperar"><T s="Solicitar otro enlace" /></Link>}
+          <Link href="/demo"><T s="Volver a iniciar sesión" /></Link>
+          {mode === "reset" && !complete && <Link href="/demo/recuperar"><T s="Solicitar otro enlace" /></Link>}
         </div>
       </section>
     </main>
