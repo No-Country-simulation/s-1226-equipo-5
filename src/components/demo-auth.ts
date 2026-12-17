@@ -26,14 +26,17 @@ function readAccounts(): DemoAccount[] {
 
 const sessionEmail = () => sessionStorage.getItem(sessionKey) ?? localStorage.getItem(sessionKey);
 const notify = () => window.dispatchEvent(new Event(changed));
-export function authSnapshot() {
-  const session = readAccounts().find((item) => item.active && item.email === sessionEmail());
+function snapshotFor(accounts: DemoAccount[], preview: boolean, email?: string | null) {
+  const session = preview ? demoAccounts[0] : accounts.find((item) => item.active && item.email === email);
   if (!session) return "null";
   return JSON.stringify({
     identity: { email: session.email, name: session.name, role: session.role },
-    users: session.role === "admin" ? readAccounts().map(({ email, name, role, active, locked }) => ({ email, name, role, active, locked: locked || email === session.email })) : [],
+    users: session.role === "admin" ? accounts.map(({ email, name, role, active, locked }) => ({ email, name, role, active, locked: locked || email === session.email })) : [],
   });
 }
+
+export const initialAuthSnapshot = (preview: boolean) => snapshotFor(demoAccounts, preview);
+export const authSnapshot = (preview = false) => snapshotFor(readAccounts(), preview, preview ? null : sessionEmail());
 
 const emailFrom = (form: FormData) => String(form.get("email") ?? "").trim().toLowerCase();
 const nameFrom = (form: FormData) => String(form.get("name") ?? "").trim();
@@ -78,7 +81,7 @@ export async function register(form: FormData) {
   return null;
 }
 
-export async function saveUser(form: FormData) {
+export async function saveUser(form: FormData, preview = false) {
   const editing = String(form.get("editing") ?? "");
   const email = editing || emailFrom(form), name = nameFrom(form), password = passwordFrom(form);
   const role = form.get("role");
@@ -86,7 +89,7 @@ export async function saveUser(form: FormData) {
   if ((!editing || password) && !validPassword(password)) return "La contraseña debe tener entre 8 y 128 caracteres.";
   const passwordHash = password ? await digest(email, password) : undefined;
   const accounts = readAccounts();
-  const admin = accounts.find((item) => item.email === sessionEmail());
+  const admin = preview ? demoAccounts[0] : accounts.find((item) => item.email === sessionEmail());
   if (!admin?.active || admin.role !== "admin") return "No tienes permiso para gestionar usuarios.";
   const existing = accounts.find((item) => item.email === email);
   if (editing && !existing) return "La cuenta no existe.";
@@ -104,7 +107,7 @@ export function requestPasswordReset(form: FormData) {
   if (!readAccounts().some((item) => item.email === email && item.active)) return { error: "La cuenta no existe en esta demostración." };
   const token = crypto.randomUUID();
   sessionStorage.setItem(resetKey, JSON.stringify({ email, token, expires: Date.now() + 30 * 60_000 }));
-  return { href: `/restablecer?token=${token}` };
+  return { href: `/demo/restablecer?token=${token}` };
 }
 
 export async function resetPassword(token: string, form: FormData) {
