@@ -1,6 +1,12 @@
 # ==============================================================================
 # AI Financial Agent - Backend Dockerfile
 # ==============================================================================
+# Propósito:
+#   Construir una imagen Docker ligera, reproducible y lista para producción/
+#   desarrollo del backend FastAPI (`ai_financial_api`), orquestando el arranque
+#   mediante el script `/app/start.sh`.
+# ==============================================================================
+
 # Imagen base oficial de Python 3.11 en su variante "slim" (Debian mínimo).
 # Se elige 3.11-slim por ser la versión estable alineada con requirements.txt
 # y por reducir el tamaño de la imagen final (~150 MB vs ~1 GB de la imagen full).
@@ -59,18 +65,18 @@ COPY . .
 # ==============================================================================
 # SCRIPT DE ARRANQUE
 # ==============================================================================
-# Se copia el script de arranque externo (backend/start.sh) al contenedor.
-# Ventajas frente a crearlo con un heredoc dentro del Dockerfile:
-#   1. Evita problemas de saltos de línea CRLF (Windows) vs LF (Linux).
-#   2. Permite editar el script y versionarlo como archivo independiente.
-#   3. Facilita pruebas locales del script fuera de Docker.
+# Se copia explícitamente el script de arranque externo (backend/start.sh) al
+# contenedor para garantizar su presencia en /app/start.sh.
 #
-# `chmod +x` otorga permisos de ejecución al script dentro del contenedor.
-# Nota: aunque `COPY . .` ya copió start.sh, este COPY explícito + chmod
-# garantiza los permisos correctos de ejecución independientemente del sistema
-# de archivos del host.
+# Corrección crítica para Windows/Linux:
+#   - `sed -i 's/\r$//' /app/start.sh`: elimina posibles retornos de carro (CRLF)
+#     si el archivo fue editado en Windows. Sin esto, el kernel de Linux falla
+#     con: `exec /app/start.sh: no such file or directory` al interpretar
+#     incorrectamente el shebang `#!/bin/sh\r`.
+#   - `chmod +x /app/start.sh`: otorga permisos de ejecución al script dentro
+#     del contenedor independientemente de los permisos del host.
 COPY start.sh /app/start.sh
-RUN chmod +x /app/start.sh
+RUN sed -i 's/\r$//' /app/start.sh && chmod +x /app/start.sh
 
 # ==============================================================================
 # PUERTO Y COMANDO DE INICIO
@@ -79,9 +85,10 @@ RUN chmod +x /app/start.sh
 # Nota: EXPOSE es informativo; el mapeo real se define en docker-compose.yml.
 EXPOSE 8000
 
-# El contenedor ejecutará el script de arranque robusto.
+# El contenedor ejecutará el script de arranque robusto como PID 1.
 # El script se encarga de:
-#   1. Esperar a que PostgreSQL esté listo (pg_isready).
-#   2. Ejecutar migraciones de Alembic (alembic upgrade head).
-#   3. Iniciar Uvicorn con FastAPI en 0.0.0.0:8000 usando `exec`.
+#   1. Instalar/verificar dependencias (si aplica en dev).
+#   2. Esperar a que PostgreSQL esté listo (pg_isready).
+#   3. Ejecutar migraciones de Alembic (alembic upgrade head).
+#   4. Iniciar Uvicorn con FastAPI en 0.0.0.0:8000 usando `exec`.
 CMD ["/app/start.sh"]

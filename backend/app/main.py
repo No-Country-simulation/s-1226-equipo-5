@@ -1,27 +1,13 @@
+# =============================================================================
 # backend/app/main.py
-"""
-Punto de entrada de la aplicación FastAPI (AI Financial Agent).
-
-Este módulo:
-- Instancia la aplicación web y define la metadata para Swagger/OpenAPI.
-- Activa `debug=True` para mostrar tracebacks detallados en desarrollo.
-- Configura el middleware CORS para permitir el consumo desde el frontend
-  (React / Next.js / Vite en localhost).
-- Define el ciclo de vida (`lifespan`) para tareas de startup/shutdown:
-    * Creación automática de tablas faltantes mediante `Base.metadata.create_all`.
-    * Seed automático del usuario Administrador financiero inicial.
-    * Verificación de conectividad con PostgreSQL.
-    * Liberación del pool de conexiones al apagar.
-- Registra los routers versionados de la API (`/api/v1/auth`, `/api/v1/users`).
-- Expone endpoints base de diagnóstico (`/` y `/health`).
-
-Ejecución (desde backend/):
-    uvicorn app.main:app --reload
-"""
-
+# Punto de entrada de la aplicación FastAPI (AI Financial Agent)
 # =============================================================================
-# IMPORTS
+# Propósito:
+#   Instanciar la aplicación web principal, configurar middleware CORS,
+#   gestionar el ciclo de vida (lifespan) para inicialización/cierre de BD,
+#   y registrar los routers versionados de la API v1.
 # =============================================================================
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -31,17 +17,17 @@ from sqlalchemy import text
 # `engine` verifica la conexión; `Base` contiene el metadata de los modelos;
 # `SessionLocal` se usa para abrir una sesión temporal en tareas de startup
 # (por ejemplo, el seed del administrador).
-from app.core.database import engine, Base, SessionLocal
+from app.core.database import Base, SessionLocal, engine
 
 # Importación del paquete de modelos: garantiza que todos los modelos
-# (User, PasswordResetToken, etc.) queden registrados en Base.metadata
-# antes de ejecutar create_all(). No se usa directamente (por eso noqa).
+# (User, PasswordResetToken, UploadFile, FinancialRecord, etc.) queden
+# registrados en Base.metadata antes de ejecutar create_all().
 import app.models  # noqa: F401
 
 # Servicio de usuarios: contiene la lógica CRUD y el seed del admin.
 from app.services.user_service import seed_admin_user
 
-# Routers de la API v1 (cada uno ya define su propio prefix y tags)
+# Routers de la API v1 (cada uno ya define su propio prefix y tags).
 from app.api.v1.routes_auth import router as auth_router
 from app.api.v1.routes_users import router as users_router
 
@@ -56,14 +42,13 @@ async def lifespan(app: FastAPI):
 
     Startup:
         - Crea automáticamente las tablas definidas en los modelos SQLAlchemy
-          que aún no existan en la base de datos (por ejemplo,
-          `password_reset_tokens`).
+          que aún no existan en la base de datos.
         - Ejecuta el seed del usuario Administrador financiero inicial
           (`seed_admin_user`), creándolo/actualizándolo a partir de las
           variables ADMIN_* del `.env`.
         - Verifica la conectividad con PostgreSQL ejecutando un `SELECT 1`.
-          Si falla, se registra el error (no se detiene el arranque para no
-          impedir el diagnóstico vía `/health`).
+          Si falla, se registra el error sin detener el arranque para no
+          impedir el diagnóstico vía `/health`.
     Shutdown:
         - Libera el pool de conexiones de SQLAlchemy con `engine.dispose()`
           para cerrar limpiamente las conexiones a la base de datos.
@@ -103,14 +88,12 @@ async def lifespan(app: FastAPI):
 
 
 # =============================================================================
-# SECCIÓN 2: Instancia de la aplicación FastAPI
+# SECCIÓN 2: Instancia única de la aplicación FastAPI
 # =============================================================================
 # `debug=True` habilita:
-#   - Tracebacks detallados en las respuestas HTTP 500 (útil en desarrollo
-#     para diagnosticar errores de serialización, BD, etc.).
+#   - Tracebacks detallados en las respuestas HTTP 500 (útil en desarrollo).
 #   - Recarga automática de módulos (cuando se usa junto con --reload).
-# ⚠️ IMPORTANTE: En producción DEBE cambiarse a `debug=False` por seguridad,
-#    ya que los tracebacks exponen rutas internas y detalles del código.
+# ⚠️ IMPORTANTE: En producción DEBE cambiarse a `debug=False` por seguridad.
 app = FastAPI(
     title="AI Financial Agent API",
     description="API para conciliación inteligente de pagos",
@@ -149,11 +132,11 @@ app.include_router(users_router)
 # SECCIÓN 5: Endpoints base de diagnóstico
 # =============================================================================
 
-app = FastAPI(title="AI Financial Agent - Backend")
-
 @app.get("/")
 def read_root():
+    """Endpoint raíz para verificar que la API está en ejecución."""
     return {"message": "AI Financial Agent API is running"}
+
 
 @app.get("/health")
 def health_check():
@@ -175,5 +158,3 @@ def health_check():
         return {"status": "ok", "database": "connected"}
     except Exception as e:
         return {"status": "degraded", "database": "error", "detail": str(e)}
-    
-    return {"status": "healthy"}

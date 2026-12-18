@@ -1,9 +1,10 @@
 # ==============================================================================
 # AI Financial Agent - Orquestación de Contenedores (Docker Compose)
 # ==============================================================================
-# Este archivo define los servicios necesarios para ejecutar el proyecto:
-#   1. db  : Base de datos PostgreSQL 15 (persistente y con healthcheck).
-#   2. api : Backend FastAPI construido desde ./backend/Dockerfile.
+# Propósito:
+#   Definir la infraestructura local del proyecto compuesta por:
+#     1. db  : Base de datos PostgreSQL 15 (persistente y con healthcheck).
+#     2. api : Backend FastAPI construido desde ./backend/Dockerfile.
 #
 # Las credenciales y variables sensibles se inyectan desde el archivo .env
 # ubicado en la raíz del proyecto (mismo directorio que este archivo).
@@ -76,6 +77,12 @@ services:
     # Política de reinicio: reinicia si falla, pero respeta paradas manuales.
     restart: unless-stopped
 
+    # Comando explícito de arranque (verificación de entrypoint):
+    # Aunque el Dockerfile define `CMD ["/app/start.sh"]`, se declara aquí para
+    # garantizar que el script de arranque se ejecute incluso si se sobrescribe
+    # la imagen base o el contexto de Compose cambia.
+    command: ["/app/start.sh"]
+
     # Mapeo de puertos: host:contenedor. Expone FastAPI en localhost:8000.
     ports:
       - "8000:8000"
@@ -103,8 +110,14 @@ services:
       db:
         condition: service_healthy
 
-    # Volumen de tipo bind mount: monta el código fuente del host dentro del
-    # contenedor para desarrollo en caliente (hot-reload de Uvicorn).
+    # Volumen de tipo bind mount (verificación de sincronización):
+    # Monta el código fuente del host dentro del contenedor para desarrollo en
+    # caliente (hot-reload de Uvicorn) y asegura que /app/start.sh local esté
+    # disponible en el contenedor.
+    # ⚠️ IMPORTANTE EN WINDOWS: Al montar ./backend:/app, este volumen
+    # sobrescribe el archivo /app/start.sh de la imagen. Si editas start.sh en
+    # Windows, asegúrate de guardarlo con saltos de línea LF (no CRLF) para
+    # evitar el error `exec /app/start.sh: no such file or directory`.
     # En producción, eliminar este volumen para usar el código empaquetado.
     volumes:
       - ./backend:/app
