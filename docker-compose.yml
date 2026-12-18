@@ -1,0 +1,146 @@
+# ==============================================================================
+# AI Financial Agent - Orquestación de Contenedores (Docker Compose)
+# ==============================================================================
+# Propósito:
+#   Definir la infraestructura local del proyecto compuesta por:
+#     1. db  : Base de datos PostgreSQL 15 (persistente y con healthcheck).
+#     2. api : Backend FastAPI construido desde ./backend/Dockerfile.
+#
+# Las credenciales y variables sensibles se inyectan desde el archivo .env
+# ubicado en la raíz del proyecto (mismo directorio que este archivo).
+#
+# Nota: La clave `version:` fue eliminada porque Docker Compose v2+ la
+# considera obsoleta; su presencia generaba una advertencia en cada ejecución.
+# ==============================================================================
+
+services:
+  # ============================================================================
+  # SERVICIO 1: Base de Datos PostgreSQL
+  # ============================================================================
+  db:
+    # Imagen oficial de PostgreSQL en su variante Alpine (ligera y estable).
+    image: postgres:15-alpine
+
+    # Nombre fijo del contenedor para facilitar comandos `docker exec`.
+    container_name: ai_financial_db
+
+    # Política de reinicio: reinicia el contenedor si se detiene por error,
+    # pero no lo reinicia si fue detenido manualmente (docker stop).
+    restart: unless-stopped
+
+    # Variables de entorno requeridas por la imagen oficial de PostgreSQL
+    # para inicializar el usuario, contraseña y base de datos al primer arranque.
+    # Los valores provienen del archivo .env en la raíz del proyecto.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+
+    # Mapeo de puertos: host:contenedor.
+    # Permite conectar clientes externos (pgAdmin, DBeaver) a localhost:5432.
+    # Si el puerto 5432 del host está ocupado por un PostgreSQL local, cambiar
+    # el lado izquierdo a "5433:5432" y ajustar la conexión del cliente.
+    ports:
+      - "5432:5432"
+
+    # Volumen nombrado para persistir los datos de PostgreSQL entre reinicios
+    # y recreaciones del contenedor. Los datos se almacenan en el volumen
+    # `postgres_data` gestionado por Docker.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    # Healthcheck: verifica periódicamente que PostgreSQL esté listo para
+    # aceptar conexiones. El servicio `api` depende de que este estado sea
+    # `healthy` antes de arrancar (ver `depends_on` más abajo).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s   # Frecuencia de verificación
+      timeout: 5s     # Tiempo máximo de espera por intento
+      retries: 5      # Número de fallos consecutivos antes de marcar unhealthy
+
+    # Red interna compartida con el servicio `api` para resolución DNS por nombre.
+    networks:
+      - ai_network
+
+  # ============================================================================
+  # SERVICIO 2: Backend FastAPI
+  # ============================================================================
+  api:
+    # Construcción de la imagen desde el Dockerfile ubicado en ./backend.
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    # Nombre fijo del contenedor para facilitar comandos `docker exec`.
+    container_name: ai_financial_api
+
+    # Política de reinicio: reinicia si falla, pero respeta paradas manuales.
+    restart: unless-stopped
+
+    # Comando explícito de arranque (verificación de entrypoint):
+    # Aunque el Dockerfile define `CMD ["/app/start.sh"]`, se declara aquí para
+    # garantizar que el script de arranque se ejecute incluso si se sobrescribe
+    # la imagen base o el contexto de Compose cambia.
+    command: ["/app/start.sh"]
+
+    # Mapeo de puertos: host:contenedor. Expone FastAPI en localhost:8000.
+    ports:
+      - "8000:8000"
+
+    # Carga TODAS las variables del archivo .env de la raíz en el contenedor.
+    # Esto incluye SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM,
+    # DB_*, etc., necesarias para el envío real de correos y configuración.
+    env_file:
+      - .env
+
+    # Variables de entorno inyectadas en el contenedor de la API.
+    # Nota: `environment` tiene prioridad sobre `env_file` si una clave coincide.
+    # DATABASE_URL debe apuntar al host `db` (nombre del servicio) y puerto 5432,
+    # ya que dentro de la red de Docker la resolución se hace por nombre de servicio.
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+
+    # Dependencia de arranque: la API solo inicia cuando la base de datos
+    # haya pasado su healthcheck (estado `healthy`). Esto evita errores de
+    # conexión en el arranque inicial.
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Volumen de tipo bind mount (verificación de sincronización):
+    # Monta el código fuente del host dentro del contenedor para desarrollo en
+    # caliente (hot-reload de Uvicorn) y asegura que /app/start.sh local esté
+    # disponible en el contenedor.
+    # ⚠️ IMPORTANTE EN WINDOWS: Al montar ./backend:/app, este volumen
+    # sobrescribe el archivo /app/start.sh de la imagen. Si editas start.sh en
+    # Windows, asegúrate de guardarlo con saltos de línea LF (no CRLF) para
+    # evitar el error `exec /app/start.sh: no such file or directory`.
+    # En producción, eliminar este volumen para usar el código empaquetado.
+    volumes:
+      - ./backend:/app
+
+    # Red interna compartida con la base de datos.
+    networks:
+      - ai_network
+
+# ==============================================================================
+# VOLÚMENES
+# ==============================================================================
+# Volumen nombrado para persistir los datos de PostgreSQL. Docker lo gestiona
+# localmente en el host y sobrevive a `docker compose down` (no así a `down -v`).
+volumes:
+  postgres_data:
+    driver: local
+
+# ==============================================================================
+# REDES
+# ==============================================================================
+# Red bridge personalizada para aislar la comunicación entre `db` y `api`.
+# Permite resolución DNS por nombre de servicio (ej. `db:5432`) y evita
+# conflictos con otros proyectos que usen la red por defecto.
+networks:
+  ai_network:
+    driver: bridge
