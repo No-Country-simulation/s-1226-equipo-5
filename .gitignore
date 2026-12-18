@@ -26,3 +26,5 @@ __pycache__/
 backend/alembic/__pycache__/
 backend/alembic/versions/__pycache__/
 *.pyc
+
+project_dump_20261218_121040.txt
