@@ -24,9 +24,11 @@ Si la página no abre, ejecuta `npm run dev` desde la carpeta del proyecto y abr
 - `src/types/` contiene los tipos compartidos.
 - `public/` contiene los recursos estáticos.
 
-Copia `.env.example` a `.env.local` para conectar FastAPI. `NEXT_PUBLIC_API_URL` es una URL pública. Configura `NEXT_PUBLIC_AUTH_LOGIN_PATH` y `NEXT_PUBLIC_AUTH_SESSION_PATH` cuando BE1 confirme las rutas y el contrato. El adaptador provisional envía `{ email, password }` por JSON, espera que FastAPI establezca la cookie de sesión y consulta el estado de sesión antes de continuar. El backend debe permitir solicitudes con credenciales desde el origen del frontend si son distintos. Confirma el formato, el mecanismo de sesión y CORS con BE1 antes de habilitar el acceso. Mantén claves y credenciales privadas fuera de las variables `NEXT_PUBLIC_*`.
+Copia .env.example a .env.local si necesitas cambiar la configuración. NEXT_PUBLIC_API_URL indica el origen de FastAPI (por defecto http://localhost:8000). En local, abre el frontend en http://localhost:3000 para usar el origen que permite el backend. Reinicia Next.js tras cambiar estas variables.
 
-Mientras BE1 prepara la autenticación, la ruta `/` abre la pantalla de acceso de `/demo`. Deja el correo y la contraseña vacíos y pulsa **Iniciar sesión** para abrir el perfil administrador de prueba. Cuando esté lista la integración, configura `NEXT_PUBLIC_DEMO_ACCESS=false` para que `/` vuelva a dirigir a `/login` (RF-01). Reinicia Next.js tras cambiar la configuración. `/workspace` comprueba la sesión y sirve de base para los módulos posteriores. Ejecuta `npm run lint` y `npm run build` para verificar los cambios.
+La ruta / abre /login. El inicio de sesión, el registro y la recuperación usan los endpoints de /api/v1/auth. FastAPI asigna el rol de la cuenta y devuelve un token Bearer. El frontend conserva la sesión en la pesta?a para abrir /workspace y la elimina al cerrar sesión o al expirar. El enlace que envía el backend abre /reset para establecer una contraseña nueva.
+
+Para revisar las pantallas sin FastAPI, entra en /demo, deja los campos vacíos y pulsa **Iniciar sesión**. NEXT_PUBLIC_DEMO_ACCESS=true permite abrir la demo desde /. En /workspace las operaciones y reportes siguen usando datos locales. La carga XLSX y la administración de equipo requieren endpoints habilitados con sus contratos públicos.
 
 ## Prototipo del MVP
 

@@ -1,5 +1,6 @@
-import { LoginForm } from "@/components/auth/login-form";
+import { Login } from "@/components/dashboard";
+import { RegionalProvider } from "@/components/regional";
 
 export default function LoginPage() {
-  return <main className="login-page"><LoginForm /></main>;
+  return <RegionalProvider><Login backend /></RegionalProvider>;
 }
