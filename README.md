@@ -1,5 +1,12 @@
-# 🤖 AI Financial Agent — S1226_EQUIPO_5
+# AI Financial Agent — S1226_EQUIPO_5
 
+La interfaz de Next.js vive en [`frontend/`](frontend/README.md) y la API FastAPI en `backend/`.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
 Backend (API REST) para un agente financiero que **carga extractos bancarios y operaciones del sistema**, los guarda en **PostgreSQL** y permite **conciliarlos y auditarlos**.
 
 ---
@@ -23,7 +30,7 @@ Backend (API REST) para un agente financiero que **carga extractos bancarios y o
 | **PostgreSQL** | Base de datos principal |
 | **Alembic** | Migraciones (control de versiones de las tablas) |
 | **Docker / Docker Compose** | Levantar backend y base de datos con un solo comando |
-| **Next.js (TypeScript)** | Frontend (carpeta raíz y `public/`) |
+| **Next.js (TypeScript)** | Aplicación web en `frontend/` |
 | **Git** | Control de versiones y trabajo por ramas |
 
 ---
@@ -81,28 +88,26 @@ S1226_EQUIPO_5_AI_Financial_Agent/
 │   ├── operaciones_sistema.csv
 │   ├── requirements.txt
 │   └── start.sh
-├── public/
-│   ├── clara-avatar.webp
-│   ├── login-invoices.webp
-│   ├── login-payments.webp
-│   └── login-reconciliation.webp
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   ├── .env.example
+│   ├── eslint.config.mjs
+│   ├── next.config.ts
+│   ├── package-lock.json
+│   ├── package.json
+│   └── tsconfig.json
 ├── .env
-├── .env.example
 ├── .gitignore
 ├── FinancialRecord
 ├── README.md
 ├── ai_analysis.py
 ├── audit.py
 ├── docker-compose.yml
-├── eslint.config.mjs
 ├── extracto_bancario.csv
 ├── load_csv.py
-├── next.config.ts
 ├── operaciones_sistema.csv
-├── package-lock.json
-├── package.json
-├── reconciliation.py
-└── tsconfig.json
+└── reconciliation.py
 ```
 
 ---

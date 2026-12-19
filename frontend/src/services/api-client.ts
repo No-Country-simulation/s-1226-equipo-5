@@ -1,12 +1,12 @@
 export class ApiError extends Error {
-  constructor(readonly kind: "configuration" | "network" | "http", readonly status?: number) {
+  constructor(readonly kind: "configuration" | "network" | "http" | "response", readonly status?: number) {
     super(kind);
     this.name = "ApiError";
   }
 }
 
 export async function apiRequest(path: string | undefined, options: RequestInit = {}) {
-  const base = process.env.NEXT_PUBLIC_API_URL;
+  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
   if (!base || !path?.startsWith("/") || path.startsWith("//") || /[\\?#]/.test(path)) throw new ApiError("configuration");
   let url: URL;
   try {
@@ -24,7 +24,7 @@ export async function apiRequest(path: string | undefined, options: RequestInit 
   try {
     response = await fetch(url, {
       ...options,
-      credentials: "include",
+      credentials: "omit",
       redirect: "error",
       cache: "no-store",
       signal: options.signal ?? AbortSignal.timeout(12_000),
