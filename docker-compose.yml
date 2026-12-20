@@ -110,17 +110,25 @@ services:
       db:
         condition: service_healthy
 
-    # Volumen de tipo bind mount (verificación de sincronización):
-    # Monta el código fuente del host dentro del contenedor para desarrollo en
-    # caliente (hot-reload de Uvicorn) y asegura que /app/start.sh local esté
-    # disponible en el contenedor.
-    # ⚠️ IMPORTANTE EN WINDOWS: Al montar ./backend:/app, este volumen
-    # sobrescribe el archivo /app/start.sh de la imagen. Si editas start.sh en
-    # Windows, asegúrate de guardarlo con saltos de línea LF (no CRLF) para
-    # evitar el error `exec /app/start.sh: no such file or directory`.
-    # En producción, eliminar este volumen para usar el código empaquetado.
+    # --------------------------------------------------------------------------
+    # Volumen de código fuente (bind mount selectivo)
+    # --------------------------------------------------------------------------
+    # Se monta únicamente el subdirectorio `./backend/app` del host sobre
+    # `/app/app` en el contenedor, en lugar de montar todo `./backend` sobre
+    # `/app`. Esto preserva los archivos de infraestructura de la imagen
+    # (`/app/start.sh`, `alembic.ini`, etc.) ya normalizados en build-time
+    # (LF y permisos +x), evitando que un archivo `start.sh` editado en Windows
+    # con CRLF sobrescriba la versión de la imagen y provoque el error:
+    #   exec /app/start.sh: no such file or directory
+    #
+    # Ventajas:
+    #   1. Hot-reload de Uvicorn sigue funcionando (el código Python en /app/app
+    #      se refleja en vivo desde el host).
+    #   2. `/app/start.sh` proviene siempre de la imagen (limpio y ejecutable).
+    #   3. En producción, este bloque puede eliminarse por completo para usar
+    #      exclusivamente el código empaquetado en la imagen.
     volumes:
-      - ./backend:/app
+      - ./backend/app:/app/app
 
     # Red interna compartida con la base de datos.
     networks:
