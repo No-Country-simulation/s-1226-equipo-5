@@ -10,8 +10,9 @@
 # Responsabilidades:
 #   1. Instalar dependencias Python declaradas en `requirements.txt` (si no se
 #      hicieron en build-time o para asegurar consistencia en despliegue).
-#   2. Esperar activamente a que PostgreSQL acepte conexiones usando DATABASE_URL
-#      (compatible tanto con Docker Compose local como con Render).
+#   2. Esperar activamente a que PostgreSQL acepte conexiones:
+#        - En Render / producción: usa `DATABASE_URL` + `psycopg2` (Python).
+#        - En Docker Compose local: usa el hostname del servicio `db` + `pg_isready`.
 #   3. Ejecutar las migraciones de esquema con Alembic (`alembic upgrade head`).
 #   4. Lanzar el servidor ASGI (Uvicorn) en primer plano como proceso PID 1.
 #
@@ -25,9 +26,9 @@
 # Configuración estricta del shell
 # ------------------------------------------------------------------------------
 # `set -e` (errexit): detiene la ejecución inmediatamente si cualquier comando
-#   devuelve un código de salida distinto de 0. Esto evita que el contenedor
-#   continúe arrancando en un estado inconsistente (ej: si pip o Alembic fallan,
-#   no se debe iniciar Uvicorn).
+# devuelve un código de salida distinto de 0. Evita que el contenedor continúe
+# arrancando en un estado inconsistente (ej: si pip o Alembic fallan, no se debe
+# iniciar Uvicorn).
 set -e
 
 # ------------------------------------------------------------------------------
@@ -39,6 +40,11 @@ set -e
 #   - `--no-cache-dir`: evita almacenar caché de pip en la imagen/contenedor,
 #     reduciendo el tamaño y evitando capas innecesarias.
 #   - `-r requirements.txt`: instala el árbol completo de dependencias.
+#
+# Nota:
+#   En un Dockerfile optimizado para producción este paso se ejecuta en
+#   build-time (RUN pip install ...). Mantenerlo aquí es útil en desarrollo
+#   con volúmenes montados (`./backend:/app`) donde requirements puede cambiar.
 echo "=== [1/4] Instalando dependencias ==="
 pip install --no-cache-dir -r requirements.txt
 
@@ -49,27 +55,41 @@ pip install --no-cache-dir -r requirements.txt
 #   Evitar el error clásico de "connection refused" cuando el contenedor de
 #   la API arranca antes de que PostgreSQL esté listo para aceptar conexiones.
 #
-# Estrategia híbrida (Local Docker vs. Render):
-#   - Si `DATABASE_URL` está definida (Render / producción), se utiliza `psql`
-#     directamente contra la URL completa. Esto evita depender de variables
-#     separadas (DB_HOST, DB_PORT) o de un host fijo `db` que no existe en Render.
+# Estrategia híbrida (Docker local vs. Render):
+#   - Si `DATABASE_URL` está definida (Render / producción), se utiliza un
+#     chequeo en Python con `psycopg2`. Esto es clave porque la imagen base
+#     `python:3.11-slim` NO incluye el cliente `psql` de PostgreSQL.
 #   - Si `DATABASE_URL` no está definida (Docker Compose local), se mantiene
-#     el chequeo clásico usando el hostname del servicio `db` y `POSTGRES_USER`.
+#     el chequeo clásico con `pg_isready` usando el hostname del servicio `db`.
 echo "=== [2/4] Esperando a que PostgreSQL esté disponible ==="
 
-if [ -n "$DATABASE_URL" ]; then
-  # Entorno Render / Producción: validar conectividad usando la URL completa
-  until psql "$DATABASE_URL" -c "SELECT 1" >/dev/null 2>&1; do
-    echo "PostgreSQL no está listo aún. Reintentando en 2 segundos..."
-    sleep 2
-  done
-else
-  # Entorno local Docker Compose: usar hostname del servicio `db`
-  until pg_isready -h db -p 5432 -U "${POSTGRES_USER:-postgres}" >/dev/null 2>&1; do
-    echo "PostgreSQL no está listo aún. Reintentando en 2 segundos..."
-    sleep 2
-  done
-fi
+python -c '
+import os, time, psycopg2
+
+url = os.environ.get("DATABASE_URL")
+
+if url:
+    while True:
+        try:
+            conn = psycopg2.connect(url)
+            conn.close()
+            print("PostgreSQL está listo.")
+            break
+        except Exception as e:
+            print(f"PostgreSQL no está listo aún. Reintentando en 2 segundos... ({e})")
+            time.sleep(2)
+else:
+    # Fallback para entorno local con Docker Compose (sin DATABASE_URL inyectada)
+    import subprocess
+    while subprocess.call(
+        ["pg_isready", "-h", "db", "-p", "5432", "-U", os.environ.get("POSTGRES_USER", "postgres")],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) != 0:
+        print("PostgreSQL no está listo aún. Reintentando en 2 segundos...")
+        time.sleep(2)
+    print("PostgreSQL está listo.")
+'
 
 # ------------------------------------------------------------------------------
 # FASE 3: Ejecución de migraciones de base de datos
@@ -81,7 +101,9 @@ fi
 #
 # Comportamiento:
 #   - `upgrade head` lleva el esquema a la última revisión disponible.
-#   - Si alguna migración falla, `set -e` detiene el script.
+#   - Alembic registra cada migración aplicada en la tabla `alembic_version`.
+#   - Si alguna migración falla, `set -e` detiene el script y el contenedor
+#     se reinicia, permitiendo diagnosticar el error en los logs.
 echo "PostgreSQL está listo. === [3/4] Ejecutando migraciones de Alembic ==="
 alembic upgrade head
 
@@ -92,12 +114,12 @@ alembic upgrade head
 #   Lanzar FastAPI en primer plano para que el contenedor permanezca activo.
 #
 # Parámetros:
-#   - app.main:app      : ruta al objeto FastAPI (app/main.py -> app).
-#   - --host 0.0.0.0    : escucha en todas las interfaces de red del contenedor.
+#   - app.main:app        : ruta al objeto FastAPI (app/main.py -> app).
+#   - --host 0.0.0.0      : escucha en todas las interfaces de red del contenedor.
 #   - --port ${PORT:-8000}: Render inyecta dinámicamente la variable PORT.
-#                         Si no existe (ej. local), usa 8000 como fallback.
-#   - `--reload`        : eliminado en producción para evitar recargas costosas
-#                         y problemas de señales en entornos serverless/contenedores.
+#                           Si no existe (ej. local), usa 8000 como fallback.
+#   - `--reload`          : eliminado en producción para evitar recargas costosas
+#                           y problemas de señales en entornos serverless/contenedores.
 #
 # Uso de `exec`:
 #   Reemplaza el proceso del shell por Uvicorn (PID 1) para recibir
