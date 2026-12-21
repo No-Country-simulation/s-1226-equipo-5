@@ -1,30 +1,41 @@
+# =============================================================================
 # backend/app/core/deps.py
-"""
-Dependencias reutilizables de FastAPI para autenticación y autorización.
-
-Este módulo define:
-- `get_current_user`: extrae y valida el JWT del header Authorization,
-  verifica que no esté revocado (RF-02), carga el usuario desde la base
-  de datos y verifica que esté activo.
-- `require_role`: fábrica de dependencias que restringe el acceso a
-  usuarios cuyo rol esté dentro de los permitidos.
-
-Se inyectan vía `Depends(...)` en los endpoints protegidos.
-
-Arquitectura de seguridad:
-    - Autenticación: validación de firma JWT, expiración y revocación.
-    - Autorización: verificación de roles mediante `require_role`.
-    - Blacklist (RF-02): tokens revocados por logout son rechazados
-      inmediatamente, incluso si no han expirado naturalmente.
-
-Flujo de validación en `get_current_user`:
-    1. Extraer token del header `Authorization: Bearer <token>`.
-    2. Decodificar JWT y validar firma + expiración.
-    3. Verificar que el `jti` del token NO esté en la blacklist de revocación.
-    4. Cargar usuario desde la base de datos por el claim `sub`.
-    5. Verificar que la cuenta esté activa (`is_active=True`).
-    6. Retornar instancia `User` para el endpoint.
-"""
+# Dependencias reutilizables de FastAPI para autenticación y autorización (RBAC)
+# =============================================================================
+# Propósito:
+#   Proveer dependencias inyectables vía `Depends(...)` que validan:
+#   1. Autenticación: token JWT válido, no revocado, usuario activo (RF-01/RF-02).
+#   2. Autorización: rol del usuario coincide con los permitidos (RF-03).
+#
+# Responsabilidades:
+#   - `get_current_user`: extrae y valida el JWT, verifica blacklist de
+#     tokens revocados (RF-02), carga el usuario desde PostgreSQL y
+#     valida que esté activo.
+#   - `require_role`: fábrica de dependencias que restringe el acceso a
+#     usuarios cuyo rol esté dentro de los permitidos. Consulta el rol
+#     VIGENTE en PostgreSQL (no solo el claim del token) para detectar
+#     cambios inmediatos de rol o desactivaciones.
+#
+# Arquitectura de seguridad (RF-01, RF-02, RF-03):
+#   - 401 Unauthorized: token inválido/expirado/revocado, o usuario inactivo.
+#   - 403 Forbidden: usuario autenticado pero sin el rol requerido.
+#   - Principio de menor privilegio: por defecto se deniega el acceso.
+#   - No se expone información sensible (password_hash, detalles internos).
+#
+# Flujo de validación en `get_current_user`:
+#   1. Extraer token del header `Authorization: Bearer <token>`.
+#   2. Decodificar JWT y validar firma + expiración.
+#   3. Verificar que el `jti` NO esté en la blacklist de revocación.
+#   4. Cargar usuario desde PostgreSQL por el claim `sub`.
+#   5. Verificar que la cuenta esté activa (`is_active=True`).
+#   6. Retornar instancia `User` para el endpoint.
+#
+# Flujo de validación en `require_role`:
+#   1. Invocar `get_current_user` (autenticación).
+#   2. Consultar el rol VIGENTE en PostgreSQL (no el claim del token).
+#   3. Normalizar roles (Enum o str) y comparar contra los permitidos.
+#   4. Retornar 403 si no coincide.
+# =============================================================================
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -34,6 +45,9 @@ from app.core.database import get_db
 from app.core.security import decode_token
 from app.models.user import User
 from app.services.auth_service import is_token_revoked
+# Importación de la función de normalización de roles (RF-03).
+# Permite comparar roles independientemente de si son Enum o string.
+from app.core.roles import normalize_role
 
 # =============================================================================
 # Esquema de seguridad HTTP Bearer
@@ -148,40 +162,33 @@ def get_current_user(
     return user
 
 
-def require_role(*roles: str):
+def require_role(*allowed_roles):
     """
-    Fábrica de dependencias para restringir endpoints a ciertos roles.
-
-    Uso típico en un endpoint:
-        @router.get(
-            "/admin",
-            dependencies=[Depends(require_role("ADMIN_FINANCIERO"))]
-        )
-        def panel_admin():
-            ...
-
-    O inyectando el usuario resultante:
-        @router.get("/admin")
-        def panel(user: User = Depends(require_role("ADMIN_FINANCIERO"))):
-            ...
+    Fábrica de dependencias que restringe endpoints por rol (RF-03).
 
     Comportamiento:
-        - Primero autentica al usuario con `get_current_user` (401 si falla).
-        - Luego comprueba que `user.role` esté dentro de `roles` permitidos.
-        - Si no coincide → 403 "Permisos insuficientes".
+        1. Autentica con `get_current_user` → 401 si no hay sesión válida/activa.
+        2. Consulta el rol VIGENTE en PostgreSQL (no solo el claim del token),
+           para que un cambio de rol o desactivación se refleje de inmediato.
+        3. Normaliza roles (Enum o str) y compara contra los permitidos.
+        4. Si no coincide → 403 "Permisos insuficientes".
+
+    Acepta tanto miembros del Enum (`RoleType.ADMIN_FINANCIERO`) como strings
+    legibles (`"Administrador financiero"`), gracias a `normalize_role`.
 
     Args:
-        *roles: Uno o más roles permitidos (strings). Ejemplos:
-                "ADMIN_FINANCIERO", "ANALISTA_OPERACIONES".
+        *allowed_roles: Roles permitidos (RoleType o str).
 
     Returns:
-        Función `checker` que actúa como dependencia de FastAPI.
+        Función `checker` usable como `Depends(...)`.
 
-    Nota de diseño:
-        - Al ser una fábrica, cada endpoint recibe un `checker` cerrado con
-          su propio conjunto de roles sin duplicar lógica.
+    Nota de seguridad (RF-03):
         - La verificación de autenticación (401) ocurre antes que la de
           autorización (403), siguiendo el principio de "fail fast".
+        - Se consulta el rol en PostgreSQL (no en el token) para detectar
+          cambios inmediatos de rol o desactivaciones. Esto evita que un
+          usuario mantenga privilegios elevados si su rol fue degradado
+          en la BD pero su token aún es válido.
         - Los roles deben coincidir exactamente con los valores del Enum
           `RoleType` o con los strings almacenados en la BD.
 
@@ -190,13 +197,20 @@ def require_role(*roles: str):
         def reports(user: User = Depends(require_role("ADMIN_FINANCIERO", "ANALISTA_OPERACIONES"))):
             ...
     """
+    # Normalizamos los roles permitidos a strings canónicos una sola vez.
+    # Esto evita repetir la normalización en cada petición.
+    allowed = {normalize_role(r) for r in allowed_roles}
 
-    def checker(user: User = Depends(get_current_user)):
+    def checker(
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
         """
         Dependencia interna que verifica el rol del usuario autenticado.
 
         Args:
             user: Usuario autenticado (inyectado por `get_current_user`).
+            db: Sesión de base de datos para consultar el rol vigente.
 
         Returns:
             La misma instancia `User` si el rol está permitido.
@@ -205,17 +219,24 @@ def require_role(*roles: str):
             HTTPException 403: Si el rol del usuario no está en la lista
                                de roles permitidos.
         """
-        # Verificación de autorización basada en rol.
-        # Se compara `user.role` (string o Enum) contra los roles permitidos.
-        # Si es Enum, se convierte a string para la comparación.
-        user_role = user.role.value if hasattr(user.role, "value") else str(user.role)
+        # Revalidación en BD: rol vigente + estado activo (RF-03).
+        # Evita que un token aún válido conserve privilegios ya retirados.
+        fresh = db.query(User).filter(User.id == user.id).first()
+        if not fresh or not fresh.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Usuario inactivo o no encontrado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
-        if user_role not in roles:
+        # Normalizar el rol a string para comparación.
+        # Si es Enum (RoleType), usa `.value`; si ya es str, lo deja tal cual.
+        if normalize_role(fresh.role) not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Permisos insuficientes",
             )
 
-        return user
+        return fresh
 
     return checker

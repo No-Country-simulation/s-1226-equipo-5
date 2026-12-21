@@ -18,15 +18,27 @@
 # Nota crítica:
 #   Si un modelo NO se importa aquí, `Base.metadata.create_all()` NO lo creará
 #   en la base de datos al iniciar la aplicación.
+#
+# Contexto RBAC (RF-03):
+#   - `RoleType` es la fuente única de verdad para los roles del sistema.
+#   - Se almacena en PostgreSQL como VARCHAR con valores legibles:
+#     * "Administrador financiero"
+#     * "Analista de operaciones"
+#   - El módulo `app.core.roles` reexporta `RoleType` y expone constantes
+#     (ROLE_ADMIN, ROLE_ANALYST) para usar en guards y routers.
+#   - Nunca definir un Enum paralelo; siempre usar este para evitar
+#     divergencia con la base de datos.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
 # Importación de Entidades (Modelos ORM) y Objetos de Valor (Enumeraciones)
 # -----------------------------------------------------------------------------
 
-# Módulo de Usuarios y Control de Acceso (RBAC):
+# Módulo de Usuarios y Control de Acceso (RBAC - RF-03):
 # - User: Entidad principal para autenticación, autorización y perfilado.
-# - RoleType: Enumeración de roles disponibles en el sistema.
+# - RoleType: Enumeración de roles oficiales del sistema (fuente única de verdad).
+#   Valores almacenados en BD: "Administrador financiero", "Analista de operaciones".
+#   Usado por `app.core.roles` para guards y por `user_service` para asignación.
 from app.models.user import User, RoleType
 
 # Módulo de Seguridad:
@@ -75,7 +87,7 @@ __all__ = [
     # --- Infraestructura ORM ---
     "Base",
 
-    # --- Dominio: Usuarios y Seguridad ---
+    # --- Dominio: Usuarios y Seguridad (RF-01, RF-02, RF-03) ---
     "User", "RoleType", "PasswordResetToken",
 
     # --- Dominio: Revocación de Tokens (RF-02) ---
