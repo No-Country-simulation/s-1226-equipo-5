@@ -1,6 +1,10 @@
 // Spanish source copy, US English, Brazilian Portuguese.
 const copy = `
 Idioma|Language|Idioma
+Abrir demo|Open demo|Abrir demonstração
+Usa al menos 6 caracteres.|Use at least 6 characters.|Use pelo menos 6 caracteres.
+Las contraseñas deben coincidir.|Passwords must match.|As senhas devem coincidir.
+Revisa los datos del formulario.|Check the form details.|Confira os dados do formulário.
 Año|Year|Ano
 Período del reporte|Report period|Período do relatório
 Operaciones del período|Transactions in the period|Operações do período
