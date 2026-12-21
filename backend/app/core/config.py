@@ -1,26 +1,45 @@
-"""
-Módulo de configuración centralizada de la aplicación.
-
-Este módulo gestiona las variables de entorno y la configuración global
-del backend utilizando Pydantic Settings. Garantiza la validación estricta
-de tipos y proporciona un acceso eficiente y seguro a los parámetros de
-configuración, incluyendo credenciales de base de datos, parámetros JWT,
-configuración de correo SMTP y credenciales del administrador inicial.
-
-Responsabilidades:
-    1. Cargar variables de entorno desde el archivo .env en la raíz del proyecto.
-    2. Validar tipos y valores de configuración (DB_*, SECRET_KEY, SMTP_*, ADMIN_*).
-    3. Priorizar DATABASE_URL del .env (Docker) o construirla dinámicamente (local).
-    4. Proveer una instancia singleton de Settings vía @lru_cache.
-    5. Exponer la instancia global `settings` para importación directa.
-"""
+# =============================================================================
+# backend/app/core/config.py
+# Configuración centralizada de la aplicación (Pydantic Settings v2)
+# =============================================================================
+# Propósito:
+#   Módulo único de configuración que gestiona las variables de entorno y
+#   expone una instancia global `settings` tipada y validada. Centraliza el
+#   acceso a credenciales de base de datos, parámetros JWT, configuración
+#   SMTP y datos del administrador inicial, evitando lecturas dispersas de
+#   os.environ a lo largo del código.
+#
+# Responsabilidades:
+#   1. Cargar variables de entorno desde el archivo .env en la raíz del proyecto.
+#   2. Validar tipos y valores de configuración (DB_*, SECRET_KEY, SMTP_*, ADMIN_*).
+#   3. Priorizar DATABASE_URL del .env (Docker) o construirla dinámicamente (local).
+#   4. Proveer una instancia singleton de Settings vía @lru_cache.
+#   5. Exponer la instancia global `settings` para importación directa.
+#
+# Patrón de diseño:
+#   - Singleton: @lru_cache() sobre get_settings() garantiza una única
+#     instancia por proceso, evitando releer/validar el .env en cada import.
+#   - Fachada de configuración: los módulos consumen `settings.X` en lugar
+#     de leer os.environ directamente, centralizando la fuente de verdad.
+#
+# ⚠️ Nota crítica sobre `extra="ignore"`:
+#   Pydantic Settings v2 usa `extra="forbid"` POR DEFECTO, lo que provoca
+#   ValidationError si el .env contiene variables no declaradas como campos
+#   (ej: POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, DATABASE_URL, que
+#   pertenecen a docker-compose, no a la app). Se establece `extra="ignore"`
+#   para descartar esas variables sin romper la carga de las declaradas.
+#   La propiedad DATABASE_URL (@property) sigue leyendo de os.getenv, por lo
+#   que la URL de conexión continúa funcionando correctamente.
+# =============================================================================
 
 # =============================================================================
 # IMPORTS: dependencias externas y estándar
 # =============================================================================
 # BaseSettings: clase base de Pydantic Settings que carga y valida variables
 # de entorno y archivos .env automáticamente.
-from pydantic_settings import BaseSettings
+# SettingsConfigDict: diccionario de configuración tipado para model_config
+# (reemplazo moderno de `class Config` en Pydantic v2).
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # lru_cache: decorador para implementar el patrón Singleton en get_settings(),
 # evitando releer el .env en cada importación o petición.
@@ -45,6 +64,11 @@ import os
 # de Docker (/app/app/core/config.py -> /app/.env) y en local.
 # - parents[3] sube 3 niveles: core -> app -> backend -> raíz del proyecto.
 # - override=True asegura que las variables del .env prevalecen sobre el sistema.
+#
+# Esta carga explícita es necesaria porque Pydantic Settings solo lee el .env
+# indicado en model_config, pero `load_dotenv` garantiza que las variables
+# estén disponibles en os.environ ANTES de instanciar Settings (crítico para
+# la propiedad DATABASE_URL que usa os.getenv).
 load_dotenv(
     Path(__file__).resolve().parents[3] / ".env",
     override=True,
@@ -63,6 +87,11 @@ class Settings(BaseSettings):
     Las credenciales sensibles (SECRET_KEY, DB_PASSWORD, SMTP_PASSWORD,
     ADMIN_PASSWORD) NUNCA deben hardcodearse en el repositorio; se inyectan
     vía `.env` o variables de entorno del contenedor/servidor.
+
+    Campos declarados:
+        Solo las variables listadas abajo son "conocidas" por Pydantic.
+        Cualquier otra variable del .env (POSTGRES_USER, POSTGRES_DB, etc.)
+        se IGNORA gracias a `extra="ignore"` en model_config.
     """
 
     # --------------------------------------------------------------------------
@@ -88,6 +117,7 @@ class Settings(BaseSettings):
     # Parámetros de seguridad / JWT
     # --------------------------------------------------------------------------
     # Clave secreta para firmar/validar tokens JWT. ⚠️ Debe sobrescribirse en .env.
+    # En producción se inyecta desde el panel Environment de Render.
     SECRET_KEY: str = "changeme-super-secret-key"
 
     # Algoritmo de firma JWT (HS256 = HMAC-SHA256).
@@ -125,6 +155,31 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = ""
     ADMIN_FULL_NAME: str = "Administrador Financiero"
 
+    # --------------------------------------------------------------------------
+    # Configuración interna de Pydantic Settings (model_config)
+    # --------------------------------------------------------------------------
+    # SettingsConfigDict es la forma recomendada en Pydantic v2 (reemplaza a
+    # `class Config`). Claves:
+    #   - env_file: ruta absoluta al .env de la raíz del proyecto.
+    #   - env_file_encoding: UTF-8 para manejar caracteres especiales en
+    #     contraseñas (ej: símbolos como $, *, etc.).
+    #   - extra="ignore": ⚠️ CRÍTICO. Pydantic v2 usa "forbid" por defecto,
+    #     lo que lanza ValidationError si el .env tiene variables no declaradas
+    #     como campos (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB,
+    #     DATABASE_URL). Estas pertenecen a docker-compose, no a la app.
+    #     Con "ignore" se descartan silenciosamente sin romper la carga de
+    #     las variables declaradas. La propiedad DATABASE_URL (@property)
+    #     sigue leyendo de os.getenv, por lo que la conexión no se ve afectada.
+    model_config = SettingsConfigDict(
+        env_file=str(Path(__file__).resolve().parents[3] / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # =============================================================================
+    # Propiedades computadas (no son campos de Pydantic, se calculan en runtime)
+    # =============================================================================
+
     @property
     def SMTP_FROM_EFFECTIVE(self) -> str:
         """
@@ -136,19 +191,23 @@ class Settings(BaseSettings):
         """
         return self.SMTP_FROM or self.SMTP_USER
 
-    # --------------------------------------------------------------------------
-    # Propiedad computada: URL efectiva de conexión a PostgreSQL
-    # --------------------------------------------------------------------------
     @property
     def DATABASE_URL(self) -> str:
         """
         Devuelve la URL de conexión efectiva a PostgreSQL.
 
         Prioridad:
-            1. Variable de entorno `DATABASE_URL` (definida en .env).
+            1. Variable de entorno `DATABASE_URL` (definida en .env / Render).
                En Docker apunta a `@db:5432` (nombre del servicio).
+               En Render apunta a la Internal URL (`@dpg-xxxx-a/...`).
             2. Si no existe, se construye dinámicamente desde DB_*.
                En local apunta a `@localhost:5432`.
+
+        Nota:
+            Aunque `extra="ignore"` hace que Pydantic NO trate DATABASE_URL
+            como campo, esta propiedad la lee directamente de os.getenv
+            (cargado por load_dotenv en la SECCIÓN 1). Por tanto, la URL
+            de conexión sigue siendo accesible vía `settings.DATABASE_URL`.
         """
         # 1) Intentar leer directamente del entorno (.env cargado por load_dotenv)
         env_url = os.getenv("DATABASE_URL")
@@ -161,16 +220,6 @@ class Settings(BaseSettings):
             f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
         )
 
-    # --------------------------------------------------------------------------
-    # Configuración interna de Pydantic Settings
-    # --------------------------------------------------------------------------
-    class Config:
-        # Ruta absoluta al archivo .env en la raíz del proyecto.
-        env_file = str(Path(__file__).resolve().parents[3] / ".env")
-
-        # Codificación UTF-8 para manejar caracteres especiales en contraseñas.
-        env_file_encoding = "utf-8"
-
 
 # =============================================================================
 # SECCIÓN 3: Singleton de configuración via @lru_cache
@@ -178,8 +227,12 @@ class Settings(BaseSettings):
 @lru_cache()
 def get_settings() -> Settings:
     """
-    Fábrica singleton de Settings. Cachea la lectura/validación del .env
-    durante toda la vida del proceso para evitar I/O repetitivo.
+    Fábrica singleton de Settings.
+
+    Cachea la lectura/validación del .env durante toda la vida del proceso
+    para evitar I/O repetitivo. Al usar @lru_cache sin argumentos, la primera
+    llamada construye la instancia y las siguientes retornan la misma,
+    garantizando que la configuración no cambie en runtime.
     """
     return Settings()
 
@@ -187,5 +240,11 @@ def get_settings() -> Settings:
 # =============================================================================
 # SECCIÓN 4: Instancia global de configuración
 # =============================================================================
+# Punto de acceso único para toda la aplicación.
 # Permite: from app.core.config import settings
+#
+# Se instancia al importar el módulo (lazy por @lru_cache en la primera llamada).
+# En producción (Render), las variables se inyectan desde el panel Environment
+# y NO existe archivo .env, por lo que load_dotenv simplemente no encuentra
+# el archivo y Pydantic lee directamente de os.environ.
 settings = get_settings()
