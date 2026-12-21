@@ -9,8 +9,9 @@
 #
 # Responsabilidades:
 #   1. Instalar dependencias Python declaradas en `requirements.txt` (si no se
-#      hicieron en build-time o para asegurar consistencia en dev).
-#   2. Esperar activamente a que PostgreSQL (`db:5432`) acepte conexiones.
+#      hicieron en build-time o para asegurar consistencia en despliegue).
+#   2. Esperar activamente a que PostgreSQL acepte conexiones usando DATABASE_URL
+#      (compatible tanto con Docker Compose local como con Render).
 #   3. Ejecutar las migraciones de esquema con Alembic (`alembic upgrade head`).
 #   4. Lanzar el servidor ASGI (Uvicorn) en primer plano como proceso PID 1.
 #
@@ -38,11 +39,6 @@ set -e
 #   - `--no-cache-dir`: evita almacenar caché de pip en la imagen/contenedor,
 #     reduciendo el tamaño y evitando capas innecesarias.
 #   - `-r requirements.txt`: instala el árbol completo de dependencias.
-#
-# Nota:
-#   En un Dockerfile optimizado para producción este paso se ejecuta en
-#   build-time (RUN pip install ...). Mantenerlo aquí es útil en desarrollo
-#   con volúmenes montados (`./backend:/app`) donde requirements puede cambiar.
 echo "=== [1/4] Instalando dependencias ==="
 pip install --no-cache-dir -r requirements.txt
 
@@ -51,43 +47,41 @@ pip install --no-cache-dir -r requirements.txt
 # ------------------------------------------------------------------------------
 # Propósito:
 #   Evitar el error clásico de "connection refused" cuando el contenedor de
-#   la API arranca ligeramente antes de que PostgreSQL esté listo para aceptar
-#   conexiones TCP. Aunque `docker-compose.yml` usa `depends_on` con
-#   `condition: service_healthy`, esta espera es una red de seguridad
-#   (defensa en profundidad) para entornos fuera de Compose o healthchecks
-#   con tiempos de gracia ajustados.
+#   la API arranca antes de que PostgreSQL esté listo para aceptar conexiones.
 #
-# Variables utilizadas:
-#   - POSTGRES_USER: usuario de BD (inyectado por docker-compose desde .env).
-#     Si no existe, se usa "postgres" como fallback seguro.
-#   - Host `db`: nombre del servicio en la red interna de Docker (resolución
-#     DNS por nombre de servicio, NO localhost).
-#   - Puerto 5432: puerto estándar de PostgreSQL dentro de la red del contenedor.
-echo "=== [2/4] Esperando a que PostgreSQL esté disponible en db:5432 ==="
+# Estrategia híbrida (Local Docker vs. Render):
+#   - Si `DATABASE_URL` está definida (Render / producción), se utiliza `psql`
+#     directamente contra la URL completa. Esto evita depender de variables
+#     separadas (DB_HOST, DB_PORT) o de un host fijo `db` que no existe en Render.
+#   - Si `DATABASE_URL` no está definida (Docker Compose local), se mantiene
+#     el chequeo clásico usando el hostname del servicio `db` y `POSTGRES_USER`.
+echo "=== [2/4] Esperando a que PostgreSQL esté disponible ==="
 
-until pg_isready -h db -p 5432 -U "${POSTGRES_USER:-postgres}" > /dev/null 2>&1; do
-  echo "PostgreSQL no está listo aún. Reintentando en 2 segundos..."
-  sleep 2
-done
+if [ -n "$DATABASE_URL" ]; then
+  # Entorno Render / Producción: validar conectividad usando la URL completa
+  until psql "$DATABASE_URL" -c "SELECT 1" >/dev/null 2>&1; do
+    echo "PostgreSQL no está listo aún. Reintentando en 2 segundos..."
+    sleep 2
+  done
+else
+  # Entorno local Docker Compose: usar hostname del servicio `db`
+  until pg_isready -h db -p 5432 -U "${POSTGRES_USER:-postgres}" >/dev/null 2>&1; do
+    echo "PostgreSQL no está listo aún. Reintentando en 2 segundos..."
+    sleep 2
+  done
+fi
 
 # ------------------------------------------------------------------------------
 # FASE 3: Ejecución de migraciones de base de datos
 # ------------------------------------------------------------------------------
 # Propósito:
-#   Aplicar todas las migraciones pendientes de Alembic contra la base de datos
-#   del contenedor. Esto garantiza que el esquema (tablas, índices, constraints)
-#   esté actualizado antes de que la API empiece a recibir tráfico.
+#   Aplicar todas las migraciones pendientes de Alembic contra la base de datos.
+#   Esto garantiza que el esquema (tablas, índices, constraints) esté actualizado
+#   antes de que la API empiece a recibir tráfico.
 #
 # Comportamiento:
 #   - `upgrade head` lleva el esquema a la última revisión disponible.
-#   - Alembic registra cada migración aplicada en la tabla `alembic_version`.
-#   - Si alguna migración falla, `set -e` detiene el script y el contenedor
-#     se reinicia (según `restart: unless-stopped` en docker-compose.yml),
-#     permitiendo diagnosticar el error en los logs.
-#
-# Nota:
-#   El archivo `alembic.ini` y la carpeta `alembic/` deben estar disponibles
-#   en el WORKDIR (/app) del contenedor (copiados por el Dockerfile).
+#   - Si alguna migración falla, `set -e` detiene el script.
 echo "PostgreSQL está listo. === [3/4] Ejecutando migraciones de Alembic ==="
 alembic upgrade head
 
@@ -98,22 +92,16 @@ alembic upgrade head
 #   Lanzar FastAPI en primer plano para que el contenedor permanezca activo.
 #
 # Parámetros:
-#   - app.main:app      : ruta al objeto FastAPI (módulo app/main.py → variable app).
+#   - app.main:app      : ruta al objeto FastAPI (app/main.py -> app).
 #   - --host 0.0.0.0    : escucha en todas las interfaces de red del contenedor.
-#                         ⚠️ CRÍTICO: con 127.0.0.1 el puerto no sería accesible
-#                         desde el host a través del mapeo de puertos de Docker.
-#   - --port 8000       : puerto interno del contenedor (mapeado a 8000 en el host).
-#   - --reload          : recarga automática en caliente cuando detecta cambios
-#                         en el código. Útil en desarrollo porque el volumen
-#                         `./backend:/app` refleja cambios locales en tiempo real.
-#                         ⚠️ En producción, eliminar `--reload` por rendimiento
-#                         y seguridad.
+#   - --port ${PORT:-8000}: Render inyecta dinámicamente la variable PORT.
+#                         Si no existe (ej. local), usa 8000 como fallback.
+#   - `--reload`        : eliminado en producción para evitar recargas costosas
+#                         y problemas de señales en entornos serverless/contenedores.
 #
 # Uso de `exec`:
-#   Reemplaza el proceso actual del shell por Uvicorn, convirtiéndolo en PID 1
-#   del contenedor. Esto es fundamental para:
-#     - Recibir correctamente señales de Docker (SIGTERM, SIGINT) en `docker stop`.
-#     - Permitir un apagado limpio (graceful shutdown) de Uvicorn.
-#     - Evitar procesos zombie y problemas de propagación de señales.
+#   Reemplaza el proceso del shell por Uvicorn (PID 1) para recibir
+#   correctamente señales de Docker/Render (SIGTERM, SIGINT) y permitir
+#   un apagado limpio (graceful shutdown).
 echo "=== [4/4] Iniciando FastAPI con Uvicorn ==="
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"
