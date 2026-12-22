@@ -1,39 +1,84 @@
-﻿# =============================================================================
-# Dependencias del backend - AI Financial Agent
-# Versiones fijadas para garantizar reproducibilidad entre entornos
-# =============================================================================
+﻿# ==============================================================================
+# AI Financial Agent - Dependencias del Backend
+# ==============================================================================
+# Propósito:
+#   Declarar el árbol de dependencias Python del backend FastAPI con versiones
+#   fijadas (pinning) para garantizar builds reproducibles y deterministas
+#   entre desarrollo local, Docker Compose y Render.
+#
+# Convenciones:
+#   - Se fijan versiones exactas (`==`) en dependencias críticas de runtime,
+#     seguridad y base de datos para evitar rupturas por actualizaciones
+#     automáticas no controladas.
+#   - Se evitan dependencias de sistema (ej. cliente `psql`) delegando el
+#     chequeo de conectividad a `psycopg2-binary` (driver Python puro/binario).
+# ==============================================================================
 
-# Framework web principal y servidor ASGI
+# ------------------------------------------------------------------------------
+# 1) Framework Web y Servidor ASGI
+# ------------------------------------------------------------------------------
+# FastAPI: framework principal de la API REST (routing, validación, OpenAPI).
+# Uvicorn: servidor ASGI de producción que ejecuta la aplicación FastAPI.
 fastapi==0.104.1
 uvicorn==0.24.0
 
-# Gestión de variables de entorno
+# ------------------------------------------------------------------------------
+# 2) Gestión de Variables de Entorno
+# ------------------------------------------------------------------------------
+# python-dotenv: carga variables desde archivos .env en desarrollo local.
+# En Render, las variables se inyectan directamente desde el panel Environment.
 python-dotenv==1.0.0
 
-# Dependencias de dominio financiero / scraping
+# ------------------------------------------------------------------------------
+# 3) Dominio Financiero y Scraping
+# ------------------------------------------------------------------------------
+# yfinance: obtención de datos de mercado financiero.
+# requests: cliente HTTP para integraciones externas (ej. Twelve Data).
+# beautifulsoup4: parseo de HTML para scraping cuando aplique.
 yfinance==0.2.31
 requests==2.31.0
 beautifulsoup4==4.12.2
 
-# Validación de datos y configuración
+# ------------------------------------------------------------------------------
+# 4) Validación de Datos y Configuración
+# ------------------------------------------------------------------------------
+# pydantic: validación de esquemas, serialización y settings tipados.
+# pydantic-settings: carga/validación de configuración desde variables de entorno.
+# pydantic[email]: extras para validación de direcciones de correo (EmailStr).
 pydantic==2.5.0
 pydantic-settings==2.1.0
 pydantic[email]
 
-# Base de datos y migraciones
+# ------------------------------------------------------------------------------
+# 5) Base de Datos y Migraciones
+# ------------------------------------------------------------------------------
+# sqlalchemy: ORM y motor de acceso a datos.
+# psycopg2-binary: driver PostgreSQL para SQLAlchemy y para el chequeo de
+#   conectividad desde `start.sh` mediante Python (sin depender de `psql`).
+# alembic: control de versiones del esquema (migraciones).
 sqlalchemy==2.0.23
 psycopg2-binary==2.9.9
 alembic==1.13.0
 
-# Seguridad / Autenticación
-# ⚠️ IMPORTANTE: se fija passlib==1.7.4 y bcrypt==4.0.1 porque
-# passlib 1.7.4 es incompatible con bcrypt >= 4.1 (eliminó __about__.__version__).
+# ------------------------------------------------------------------------------
+# 6) Seguridad y Autenticación
+# ------------------------------------------------------------------------------
+# passlib[bcrypt]: hashing de contraseñas con bcrypt.
+# bcrypt==4.0.1: versión fijada por compatibilidad con passlib 1.7.4
+#   (bcrypt >= 4.1 eliminó __about__.__version__ y rompe passlib).
+# python-jose[cryptography]: firma y validación de tokens JWT (HS256).
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 python-jose[cryptography]
 
-# Soporte para formularios / uploads
+# ------------------------------------------------------------------------------
+# 7) Soporte para Formularios y Uploads
+# ------------------------------------------------------------------------------
+# python-multipart: parsing de formularios multipart/form-data (subida de .xlsx).
 python-multipart
 
-# Análisis de datos
+# ------------------------------------------------------------------------------
+# 8) Análisis de Datos
+# ------------------------------------------------------------------------------
+# pandas: lectura/transformación de archivos Excel/CSV para importación financiera.
 pandas==2.1.4

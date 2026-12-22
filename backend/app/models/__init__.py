@@ -14,6 +14,10 @@
 #   3. Previene importaciones circulares al concentrar las dependencias.
 #   4. Expone explícitamente `Base` para que `alembic/env.py` pueda acceder al
 #      metadata central sin duplicar instancias de `declarative_base()`.
+#
+# Nota crítica:
+#   Si un modelo NO se importa aquí, `Base.metadata.create_all()` NO lo creará
+#   en la base de datos al iniciar la aplicación.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -30,6 +34,13 @@ from app.models.user import User, RoleType
 #   contraseña. Registrado aquí para que SQLAlchemy incluya la tabla
 #   'password_reset_tokens' en Base.metadata.
 from app.models.password_reset import PasswordResetToken
+
+# Módulo de Revocación de Tokens (RF-02: Cierre de sesión):
+# - RevokedToken: Blacklist de tokens JWT invalidados antes de su expiración.
+#   Permite implementar el cierre de sesión real al registrar el `jti` (JWT ID)
+#   de cada token revocado. Verificado en `get_current_user` para rechazar
+#   tokens invalidados por logout.
+from app.models.revoked_token import RevokedToken
 
 # Módulo de Ingesta de Datos y Transacciones Financieras:
 # - Base: Instancia declarativa de SQLAlchemy (declarative_base). Se exporta
@@ -66,6 +77,9 @@ __all__ = [
 
     # --- Dominio: Usuarios y Seguridad ---
     "User", "RoleType", "PasswordResetToken",
+
+    # --- Dominio: Revocación de Tokens (RF-02) ---
+    "RevokedToken",
 
     # --- Dominio: Ingesta y Transacciones Financieras ---
     "UploadFile", "FinancialRecord",
