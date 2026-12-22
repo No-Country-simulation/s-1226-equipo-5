@@ -78,6 +78,7 @@ class UserRead(BaseModel):
     role: str
     is_active: bool
 
+
     class Config:
         # Permite leer atributos desde objetos ORM (SQLAlchemy) en lugar
         # de exigir un diccionario.

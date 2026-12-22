@@ -1,199 +1,208 @@
 # backend/app/services/user_service.py
 """
-Servicio de gestión de usuarios (CRUD administrativo) y bootstrap inicial.
+Módulo de Servicios de Usuario (User Service Layer).
 
-Expone la lógica de negocio usada por:
-- `routes_users.py` (listar, crear, actualizar, desactivar).
-- `main.py` / lifespan (seed automático del administrador financiero).
+Este módulo encapsula la lógica de negocio relacionada con la gestión
+de usuarios, actuando como capa intermedia entre los controladores
+(rutas) y el modelo de datos (ORM).
 
-Responsabilidades:
-- Listar usuarios.
-- Crear usuarios (con hashing de contraseña y rol).
-- Actualizar parcialmente datos (full_name, role).
-- Desactivar cuentas (soft-disable: is_active = False).
-- Crear/actualizar automáticamente el administrador inicial desde variables
-  de entorno (.env), sincronizando rol y contraseña.
+Responsabilidades principales:
+- Gestión del ciclo de vida de los usuarios (CRUD).
+- Implementación de reglas de negocio (unicidad de email, hashing).
+- Soft-delete (desactivación lógica) para auditoría.
+- Inicialización de datos maestros (Seed del Administrador Financiero).
 """
 
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 
-# Seguridad: hashing de contraseñas con bcrypt.
+# Utilidades de seguridad para el cifrado de credenciales.
 from app.core.security import hash_password
 
-# Configuración centralizada: lee ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_FULL_NAME.
+# Configuración global de la aplicación (variables de entorno).
 from app.core.config import settings
 
-# Modelos ORM y enumeración de roles.
+# Modelos de base de datos y tipos enumerados.
 from app.models.user import User, RoleType
 
-# Esquemas Pydantic para entrada de datos.
+# Esquemas de validación de datos de entrada (DTOs).
 from app.schemas.user import UserCreate, UserUpdate
 
 
-def list_users(db: Session):
+def list_users(db: Session) -> list[User]:
     """
-    Devuelve la lista completa de usuarios registrados.
+    Recupera la lista completa de usuarios registrados en el sistema.
 
-    Uso: GET /api/v1/users/ (restringido a administradores).
+    Args:
+        db (Session): Sesión activa de la base de datos.
+
+    Returns:
+        list[User]: Colección de objetos User.
     """
     return db.query(User).all()
 
 
-def create_user(db: Session, body: UserCreate):
+def create_user(db: Session, body: UserCreate) -> User:
     """
-    Crea un nuevo usuario desde el panel administrativo.
+    Registra un nuevo usuario en el sistema aplicando reglas de negocio.
 
-    Flujo:
-        1. Valida que el email no exista (unicidad).
-        2. Hashea la contraseña con bcrypt antes de guardarla.
-        3. Usa el rol recibido o el valor por defecto del esquema
-           ("Analista de operaciones").
-        4. Persiste y refresca la instancia para devolver el ID generado.
+    Args:
+        db (Session): Sesión activa de la base de datos.
+        body (UserCreate): Datos de entrada validados por Pydantic.
 
-    Códigos HTTP:
-        409 Conflict si el correo ya está registrado.
+    Returns:
+        User: Instancia del usuario creado con su ID asignado.
+
+    Raises:
+        HTTPException: 409 Conflict si el correo electrónico ya existe.
     """
-    # 1) Control de unicidad del correo.
-    existing = db.query(User).filter(User.email == body.email).first()
-    if existing:
+    # 1. Verificación de unicidad del identificador (email).
+    existing_user = db.query(User).filter(User.email == body.email).first()
+    if existing_user:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Correo ya registrado",
+            detail="El correo electrónico ya se encuentra registrado.",
         )
 
-    # 2) Construcción del usuario con contraseña hasheada.
-    user = User(
+    # 2. Construcción de la entidad con cifrado de contraseña.
+    # Se asigna el rol por defecto si no se especifica en la petición.
+    new_user = User(
         email=body.email,
         password_hash=hash_password(body.password),
         full_name=body.full_name,
         role=body.role or "Analista de operaciones",
     )
 
-    # 3) Persistencia atómica.
-    db.add(user)
+    # 3. Persistencia atómica en la base de datos.
+    db.add(new_user)
     db.commit()
-    db.refresh(user)
-    return user
+    db.refresh(new_user)  # Recarga la instancia para obtener el ID autogenerado.
+
+    return new_user
 
 
-def update_user(db: Session, user_id: int, body: UserUpdate):
+def update_user(db: Session, user_id: int, body: UserUpdate) -> User:
     """
-    Actualiza parcialmente los campos editables del usuario (patrón PATCH).
+    Actualiza parcialmente los atributos de un usuario existente (PATCH).
 
-    Solo aplica los campos presentes y no nulos:
-        - full_name
-        - role
+    Args:
+        db (Session): Sesión activa de la base de datos.
+        user_id (int): Identificador único del usuario a modificar.
+        body (UserUpdate): Campos a actualizar (valores nulos se ignoran).
 
-    Códigos HTTP:
-        404 Not Found si el usuario no existe.
+    Returns:
+        User: Instancia del usuario actualizado.
+
+    Raises:
+        HTTPException: 404 Not Found si el usuario no existe.
     """
+    # 1. Búsqueda del registro objetivo.
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Usuario no encontrado",
+            detail="El usuario solicitado no existe en el sistema.",
         )
 
-    # Aplicar solo los campos enviados en el payload.
+    # 2. Aplicación de actualizaciones parciales (Patrón PATCH).
+    # Solo se modifican los campos que vienen explícitamente en el payload.
     if body.full_name is not None:
         user.full_name = body.full_name
     if body.role is not None:
         user.role = body.role
 
+    # 3. Persistencia de los cambios.
     db.commit()
     db.refresh(user)
+
     return user
 
 
-def deactivate_user(db: Session, user_id: int):
+def deactivate_user(db: Session, user_id: int) -> User:
     """
-    Desactiva una cuenta sin eliminarla (soft-disable).
+    Desactiva lógicamente una cuenta de usuario (Soft-Disable).
 
-    Marca `is_active = False` para preservar trazabilidad y auditoría.
-    Los usuarios desactivados serán rechazados por `get_current_user`.
+    En lugar de eliminar el registro físicamente, se marca como inactivo
+    para preservar la integridad referencial, la trazabilidad y la auditoría.
+    Los usuarios con `is_active=False` serán rechazados por los middlewares
+    de autenticación.
 
-    Códigos HTTP:
-        404 Not Found si el usuario no existe.
+    Args:
+        db (Session): Sesión activa de la base de datos.
+        user_id (int): Identificador único del usuario a desactivar.
+
+    Returns:
+        User: Instancia del usuario con el estado actualizado.
+
+    Raises:
+        HTTPException: 404 Not Found si el usuario no existe.
     """
+    # 1. Validación de existencia del registro.
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Usuario no encontrado",
+            detail="El usuario solicitado no existe en el sistema.",
         )
 
+    # 2. Aplicación del soft-delete.
     user.is_active = False
+
+    # 3. Persistencia y recarga del estado actualizado.
     db.commit()
     db.refresh(user)
-    return {"message": "Usuario desactivado", "id": user.id}
+
+    # NOTA: Se retorna el objeto 'user' completo en lugar de un diccionario
+    # para cumplir con el esquema de respuesta 'UserRead' definido en el endpoint.
+    return user
 
 
 def seed_admin_user(db: Session) -> None:
     """
-    Crea o actualiza el usuario Administrador financiero inicial (bootstrap).
+    Inicializa o sincroniza el usuario Administrador Financiero (Bootstrap).
 
-    Se ejecuta automáticamente al arrancar la aplicación (lifespan en main.py)
-    para garantizar que exista una cuenta administrativa sin intervención
-    manual.
+    Se ejecuta durante el arranque de la aplicación (lifespan) para garantizar
+    la existencia de al menos una cuenta administrativa con privilegios totales.
 
-    Comportamiento:
-        - Lee `ADMIN_EMAIL`, `ADMIN_PASSWORD` y `ADMIN_FULL_NAME` desde settings
-          (variables de entorno / .env). Si faltan email o password, se omite.
-        - Si el usuario ya existe (por email):
-            * Se asegura de que tenga rol ADMIN_FINANCIERO.
-            * Se mantiene activo (is_active = True).
-            * Se sincroniza su contraseña con `ADMIN_PASSWORD` del .env
-              (garantiza que las credenciales configuradas sean las vigentes).
-        - Si no existe:
-            * Crea el usuario con contraseña hasheada (bcrypt) y rol admin.
-
-    Nota sobre el Enum RoleType:
-        En la tabla actual el rol se almacena usando el NOMBRE del miembro del
-        Enum (p. ej. "ANALISTA_OPERACIONES", "ADMIN_FINANCIERO"). Por eso se
-        usa `RoleType.ADMIN_FINANCIERO.name` en lugar de `.value`.
+    Args:
+        db (Session): Sesión activa de la base de datos.
     """
-    # 1) Leer credenciales del admin desde el entorno (.env).
+    # 1. Extracción de credenciales desde la configuración (.env).
     email = (settings.ADMIN_EMAIL or "").strip().lower()
     password = settings.ADMIN_PASSWORD or ""
     full_name = settings.ADMIN_FULL_NAME or "Administrador Financiero"
 
-    # 2) Si no están configuradas, omitir el seed (no rompe el arranque).
+    # 2. Validación de configuración. Si faltan credenciales, se aborta el seed.
     if not email or not password:
         print("[seed] ADMIN_EMAIL/ADMIN_PASSWORD no configurados; se omite el seed.")
         return
 
-    # 3) Buscar si el usuario admin ya existe.
-    existing = db.query(User).filter(User.email == email).first()
+    # 3. Búsqueda de un usuario existente con el email administrativo.
+    existing_user = db.query(User).filter(User.email == email).first()
 
-    # Nombre del miembro del Enum tal como se guarda en la BD actual.
-    admin_role = RoleType.ADMIN_FINANCIERO.name  # -> "ADMIN_FINANCIERO"
+    # Obtención del valor string del Enum para compatibilidad con la BD.
+    admin_role = RoleType.ADMIN_FINANCIERO.name  # "ADMIN_FINANCIERO"
 
-    # 4) Si existe: garantizar rol admin, cuenta activa y contraseña del .env.
-    if existing:
-        existing.role = admin_role
-        existing.is_active = True
-
-        # Sincroniza la contraseña con ADMIN_PASSWORD del .env.
-        # Así, si el administrador olvidó su clave o cambió el .env,
-        # al reiniciar la API las credenciales de admin quedan actualizadas.
-        existing.password_hash = hash_password(password)
+    # 4. Flujo de actualización (Upsert).
+    if existing_user:
+        existing_user.role = admin_role
+        existing_user.is_active = True
+        # Sincronización de contraseña para garantizar acceso con las credenciales del .env.
+        existing_user.password_hash = hash_password(password)
 
         db.commit()
-        print(
-            f"[seed] Usuario admin existente actualizado (rol y contraseña): {email}"
-        )
+        print(f"[seed] Usuario admin existente actualizado (rol y contraseña): {email}")
         return
 
-    # 5) Si no existe, crearlo con contraseña hasheada y rol admin.
-    admin = User(
+    # 5. Flujo de creación (Insert).
+    new_admin = User(
         email=email,
         password_hash=hash_password(password),
         full_name=full_name,
         role=admin_role,
         is_active=True,
     )
-    db.add(admin)
+    db.add(new_admin)
     db.commit()
-    db.refresh(admin)
-    print(f"[seed] Usuario administrador creado: {email}")
+    db.refresh(new_admin)
+    print(f"[seed] Usuario administrador creado exitosamente: {email}")

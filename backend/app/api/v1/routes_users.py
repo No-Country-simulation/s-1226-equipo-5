@@ -8,119 +8,105 @@ Expone los endpoints administrativos del CRUD de usuarios:
 - PATCH  /api/v1/users/{user_id}           → actualizar datos
 - PATCH  /api/v1/users/{user_id}/deactivate → desactivar cuenta (soft-disable)
 
-Responsabilidades de esta capa:
-- Validar payloads mediante esquemas Pydantic (`UserCreate`, `UserUpdate`).
+Responsabilidades de esta capa (Controlador/Rutas):
+- Recibir y despachar peticiones HTTP.
+- Definir los esquemas de respuesta (`response_model`) para garantizar
+  la serialización correcta y ocultar datos sensibles (ej. password_hash).
+- Validar payloads de entrada mediante esquemas Pydantic.
 - Aplicar autorización basada en rol con `require_role`.
-- Inyectar la sesión de BD con `Depends(get_db)`.
-- Delegar la lógica de negocio a `user_service` y devolver su resultado.
-
-Todas las rutas de este router están restringidas exclusivamente al rol
-"Administrador financiero" mediante la dependencia `admin_only`.
+- Inyectar dependencias (Sesión de BD) y delegar la lógica de negocio 
+  a la capa de servicios (`user_service`).
 """
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+# Configuración de base de datos y dependencias de seguridad.
 from app.core.database import get_db
 from app.core.deps import require_role
-from app.schemas.user import UserCreate, UserUpdate
+
+# Esquemas Pydantic para validación de entrada (DTOs) y salida (Respuestas).
+from app.schemas.user import UserCreate, UserUpdate, UserRead
+
+# Capa de servicios que encapsula la lógica de negocio.
 from app.services import user_service
 
 # ---------------------------------------------------------------------------
-# Router agrupado por dominio "users".
-# - `prefix`: se antepone a todas las rutas del router.
-# - `tags`: agrupa los endpoints en la documentación OpenAPI/Swagger.
+# Definición del Router.
+# - `prefix`: Antepone '/api/v1/users' a todas las rutas de este módulo.
+# - `tags`: Agrupa visualmente estos endpoints en la documentación Swagger UI.
 # ---------------------------------------------------------------------------
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
 # ---------------------------------------------------------------------------
-# Dependencia de autorización reutilizable.
-# - Autentica al usuario (vía `get_current_user`) y exige que su rol sea
-#   exactamente "Administrador financiero".
-# - Si no está autenticado → 401; si el rol no coincide → 403.
-# - Se inyecta con `dependencies=[Depends(admin_only)]` a nivel de endpoint,
-#   sin necesidad de recibir el usuario en la firma de la función.
+# Dependencia de Autorización.
+# Valida el token JWT y exige que el rol del usuario sea 
+# "Administrador financiero". Si falla, retorna 401 o 403 automáticamente.
 # ---------------------------------------------------------------------------
 admin_only = require_role("Administrador financiero")
 
 
-@router.get("/", dependencies=[Depends(admin_only)])
+@router.get(
+    "/", 
+    response_model=list[UserRead], 
+    dependencies=[Depends(admin_only)],
+    summary="Listar usuarios"
+)
 def list_users(db: Session = Depends(get_db)):
     """
-    Lista todos los usuarios registrados.
-
-    Restringido a administradores financieros.
-    Delega la consulta a `user_service.list_users` y devuelve la colección
-    serializable de usuarios (sin campos sensibles como el hash de password).
-
-    Códigos HTTP:
-        200: Listado devuelto correctamente.
-        401/403: No autenticado o sin permisos suficientes.
+    Recupera la lista completa de usuarios registrados en el sistema.
+    
+    Nota de seguridad: Gracias a `response_model=list[UserRead]`, FastAPI 
+    serializa los objetos ORM y omite automáticamente el campo `password_hash`.
     """
     return user_service.list_users(db)
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED, dependencies=[Depends(admin_only)])
+@router.post(
+    "/", 
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED, 
+    dependencies=[Depends(admin_only)],
+    summary="Crear nuevo usuario"
+)
 def create_user(body: UserCreate, db: Session = Depends(get_db)):
     """
-    Crea un nuevo usuario desde el panel administrativo.
-
-    Parámetros:
-        body: payload validado por `UserCreate` (email, password, full_name
-              y rol opcional; por defecto "Analista de operaciones").
-        db: sesión de SQLAlchemy inyectada.
-
-    Delega en `user_service.create_user`, que se encarga del hashing de la
-    contraseña y de validar unicidad del correo.
-
-    Códigos HTTP:
-        201: Usuario creado correctamente.
-        401/403: No autenticado o sin permisos suficientes.
-        409: El correo ya está registrado (según lo maneje el servicio).
+    Crea un nuevo usuario en el sistema.
+    
+    El servicio se encarga de hashear la contraseña y validar la unicidad 
+    del correo electrónico antes de persistir el registro.
     """
     return user_service.create_user(db, body)
 
 
-@router.patch("/{user_id}", dependencies=[Depends(admin_only)])
+@router.patch(
+    "/{user_id}", 
+    response_model=UserRead,
+    dependencies=[Depends(admin_only)],
+    summary="Actualizar usuario parcialmente"
+)
 def update_user(user_id: int, body: UserUpdate, db: Session = Depends(get_db)):
     """
-    Actualiza parcialmente los datos de un usuario existente.
-
-    Parámetros:
-        user_id: identificador del usuario a modificar (path param).
-        body: payload parcial validado por `UserUpdate`; solo los campos
-              presentes y no nulos se aplican (patrón PATCH).
-        db: sesión de SQLAlchemy inyectada.
-
-    Delega en `user_service.update_user`, que localiza el usuario y aplica
-    los cambios permitidos (full_name, role).
-
-    Códigos HTTP:
-        200: Usuario actualizado correctamente.
-        401/403: No autenticado o sin permisos suficientes.
-        404: Usuario no encontrado (según lo maneje el servicio).
+    Actualiza parcialmente los datos de un usuario existente (Patrón PATCH).
+    
+    Solo se aplican los campos que vienen explícitamente en el payload JSON,
+    ignorando aquellos que sean nulos o no enviados.
     """
     return user_service.update_user(db, user_id, body)
 
 
-@router.patch("/{user_id}/deactivate", dependencies=[Depends(admin_only)])
-def deactivate(user_id: int, db: Session = Depends(get_db)):
+@router.patch(
+    "/{user_id}/deactivate", 
+    response_model=UserRead, # <-- CLAVE: Define el contrato de salida para evitar el ResponseValidationError
+    dependencies=[Depends(admin_only)],
+    summary="Desactivar usuario (Soft-Disable)"
+)
+def deactivate_user(user_id: int, db: Session = Depends(get_db)):
     """
-    Desactiva una cuenta de usuario (soft-disable).
-
-    En lugar de eliminar el registro, se marca `is_active = False` para
-    preservar la trazabilidad y auditoría. Los usuarios desactivados son
-    rechazados por `get_current_user` en peticiones posteriores.
-
-    Parámetros:
-        user_id: identificador del usuario a desactivar (path param).
-        db: sesión de SQLAlchemy inyectada.
-
-    Delega en `user_service.deactivate_user`.
-
-    Códigos HTTP:
-        200: Cuenta desactivada correctamente.
-        401/403: No autenticado o sin permisos suficientes.
-        404: Usuario no encontrado (según lo maneje el servicio).
+    Desactiva lógicamente una cuenta de usuario (Soft-Disable).
+    
+    En lugar de eliminar el registro (DELETE), se marca `is_active = False`.
+    Esto preserva la integridad referencial, la trazabilidad y la auditoría.
+    Los middlewares de autenticación rechazarán futuros logins de este usuario.
     """
     return user_service.deactivate_user(db, user_id)
