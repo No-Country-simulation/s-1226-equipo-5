@@ -299,6 +299,7 @@ class UserRead(BaseModel):
         examples=[True],
     )
 
+
     class Config:
         """
         Configuración de serialización para Pydantic v1/v2.

@@ -6,6 +6,9 @@ import { LoginCarousel, LoginFooter } from "./login-extras";
 
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ApiError } from "@/services/api-client";
+import { signIn } from "@/services/auth-service";
 import Image from "next/image";
 import "./management.css";
 import { authSnapshot, initialAuthSnapshot, subscribeAuth, login, logout, saveUser, type Identity, type ManagedUser } from "./demo-auth";
@@ -68,13 +71,7 @@ const subscribe = (listener: () => void) => {
     window.removeEventListener(storageKey, listener);
   };
 };
-const snapshot = () => localStorage.getItem(storageKey) ?? initialSnapshot;
 const initials = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
-
-function saveWorkspace(changes: Partial<typeof initialWorkspace>) {
-  localStorage.setItem(storageKey, JSON.stringify({ ...JSON.parse(snapshot()), ...changes }));
-  window.dispatchEvent(new Event(storageKey));
-}
 
 export function Dashboard({ preview = false }: { preview?: boolean }) {
   const [entered, setEntered] = useState(false);
@@ -87,7 +84,8 @@ export function Dashboard({ preview = false }: { preview?: boolean }) {
   </RegionalProvider>;
 }
 
-function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
+export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: () => void; backend?: boolean }) {
+  const router = useRouter();
   const { t } = useRegional();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -95,6 +93,7 @@ function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     if (onEnterPreview) {
       onEnterPreview();
       return;
@@ -103,9 +102,14 @@ function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
     setError("");
     setPending(true);
     try {
-      if (!(await login(data))) setError("Correo o contraseña incorrectos.");
-    } catch {
-      setError("No pudimos iniciar sesión. Inténtalo de nuevo.");
+      if (backend) {
+        await signIn({ email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? "") });
+        router.replace("/workspace");
+      } else if (!(await login(data))) setError("Correo o contraseña incorrectos.");
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 401) setError("Correo o contraseña incorrectos.");
+      else if (problem instanceof ApiError && [400, 422].includes(problem.status ?? 0)) setError("Revisa el correo y la contraseña e inténtalo de nuevo.");
+      else setError("No pudimos iniciar sesión. Inténtalo de nuevo.");
     } finally {
       setPending(false);
     }
@@ -116,7 +120,7 @@ function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
       <header className="login-entry-header">
         <FinancialLogo compact />
         <RegionalControls clock />
-        <Link href="/demo/registro" className="login-register">{t("Crear cuenta")}</Link>
+        <Link href={backend ? "/registro" : "/demo/registro"} className="login-register">{t("Crear cuenta")}</Link>
       </header>
       <main className="login-entry-grid">
       <form className="card login-card" id="login-form" method="post" onSubmit={submit} noValidate={!!onEnterPreview}>
@@ -135,11 +139,13 @@ function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
               </button>
             </div>
           </div>
-          <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>
+          {!backend && <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>}
         </div>
         {error && <p className="login-error" role="alert">{t(error)}</p>}
         <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : onEnterPreview ? "Iniciar sesión" : "Ingresar")}</button>
-        <div className="login-links"><Link href="/demo/recuperar"><T s="Olvidé mi contraseña" /></Link></div>
+        <div className="login-links"><Link href={backend ? "/recuperar" : "/demo/recuperar"}><T s="Olvidé mi contraseña" /></Link>
+          {backend && <Link href="/demo"><T s="Abrir demo" /></Link>}
+        </div>
       </form>
       <LoginCarousel />
       </main>
@@ -148,8 +154,8 @@ function Login({ onEnterPreview }: { onEnterPreview?: () => void }) {
   );
 }
 
-function WorkspaceDashboard({ identity, users, preview, onExit }: {
-  identity: Identity; users: ManagedUser[]; preview: boolean; onExit: () => void;
+export function WorkspaceDashboard({ identity, users, preview, onExit, accountScope }: {
+  identity: Identity; users: ManagedUser[]; preview: boolean; onExit: () => void; accountScope?: string;
 }) {
   const { t } = useRegional();
   const isAdmin = identity.role === "admin";
@@ -158,11 +164,17 @@ function WorkspaceDashboard({ identity, users, preview, onExit }: {
   const [assistant, setAssistant] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const workspace = JSON.parse(useSyncExternalStore(subscribe, snapshot, () => initialSnapshot)) as typeof initialWorkspace;
+  const workspaceKey = accountScope ? `${storageKey}:${accountScope}` : storageKey;
+  const workspace = JSON.parse(useSyncExternalStore(subscribe, () => localStorage.getItem(workspaceKey) ?? initialSnapshot, () => initialSnapshot)) as typeof initialWorkspace;
+  function saveWorkspace(changes: Partial<typeof initialWorkspace>) {
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...JSON.parse(localStorage.getItem(workspaceKey) ?? initialSnapshot), ...changes }));
+    window.dispatchEvent(new Event(storageKey));
+  }
   const organization = workspace.organizations.find(({ id }) => id === workspace.activeId) ?? workspace.organizations[0];
-  const reconciliationData = useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(reconciliationKey(organization.id)) ?? "[]", () => "[]");
+  const recordsOrganization = accountScope ? { ...organization, id: `${accountScope}:${organization.id}` } : organization;
+  const reconciliationData = useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(reconciliationKey(recordsOrganization.id)) ?? "[]", () => "[]");
   const pendingCases = summarize((JSON.parse(reconciliationData) as Batch[])[0]?.results ?? []).pending;
-  const displayName = identity.email === "admin@nexo.demo" ? workspace.profile.name : identity.name;
+  const displayName = !accountScope && identity.email === "admin@nexo.demo" ? workspace.profile.name : identity.name;
   const firstName = displayName.split(/\s+/)[0];
 
   const go = (item: View) => { setView(item); setSidebar(false); };
@@ -228,6 +240,7 @@ function WorkspaceDashboard({ identity, users, preview, onExit }: {
           </div>
         </header>
         <div className="regional-bar"><RegionalControls clock /></div>
+        {accountScope && <p className="regional-bar">Sesión conectada a FastAPI · Datos de operaciones locales</p>}
 
         {view === "Resumen" && <div className="page workspace-overview-heading">
           <section className="welcome"><h1>{t("Resumen")}</h1>
@@ -235,19 +248,21 @@ function WorkspaceDashboard({ identity, users, preview, onExit }: {
           </section>
         </div>}
         {view === "Comercios" ? <Merchants /> :
-          view === "Equipo" ? isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
+          view === "Equipo" ? accountScope
+            ? <div className="page"><h1>Equipo</h1><p>La gestión de usuarios está pendiente de conectar al contrato de datos públicos del backend.</p></div>
+            : isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
           view === "Conexiones" ? <Connections /> :
-          view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} /> :
+          view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} saveWorkspace={saveWorkspace} /> :
           <ReconciliationWorkspace
             key={`${organization.id}:${view}`}
-            organizationId={organization.id} currency={organization.currency} reviewer={identity.email}
+            organizationId={recordsOrganization.id} currency={organization.currency} reviewer={identity.email}
             canDecide={isAdmin}
             initialView={view === "Resumen" ? "Indicadores" : view === "Reportes" ? "Reportes" : view === "Cargas y resultados" ? "Carga" : "Resultados"}
           />}
       </main>
 
       <button className="ai-fab" aria-label={t("Abrir asistente Clara")} onClick={() => setAssistant(true)}><ClaraMascot /><span><T s="Asistente Clara" /></span></button>
-      {assistant && <Assistant firstName={firstName} organization={organization} onClose={() => setAssistant(false)} onRecords={() => { go("Cargas y resultados"); setAssistant(false); }} />}
+      {assistant && <Assistant firstName={firstName} organization={recordsOrganization} onClose={() => setAssistant(false)} onRecords={() => { go("Cargas y resultados"); setAssistant(false); }} />}
       {sidebar && <div className="backdrop mobile" onClick={() => setSidebar(false)} />}
     </div>
   );
@@ -305,7 +320,9 @@ function Team({ users, preview }: { users: ManagedUser[]; preview: boolean }) {
   </div>;
 }
 
-function WorkspaceSettings({ organization, workspace }: { organization: Organization; workspace: typeof initialWorkspace }) {
+function WorkspaceSettings({ organization, workspace, saveWorkspace }: {
+  organization: Organization; workspace: typeof initialWorkspace; saveWorkspace: (changes: Partial<typeof initialWorkspace>) => void;
+}) {
   const { t } = useRegional();
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState("");
