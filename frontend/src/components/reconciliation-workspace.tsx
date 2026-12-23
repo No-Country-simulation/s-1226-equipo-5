@@ -3,9 +3,10 @@
 import { T, useRegional } from "./regional";
 
 import { useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowLeft, FileUp, Play } from "lucide-react";
+import { ArrowLeft, Play } from "lucide-react";
 import { classification, currencies, demoOperations, demoPayments, financialColumns, normalizeRecord, parseRecords, paymentStates, reconcile, reconciliationKey, statuses, type Batch, type Rates, type RecordEntry, type Result, type Status } from "./reconciliation";
-import { readFinancialFile, summarize } from "./financial-files";
+import { summarize } from "./financial-files";
+import { SourceUpload, UploadIssues, sourceLabels, type UploadEntry } from "./source-upload";
 import { ActivitySummary } from "./activity-summary";
 import { OperationReports } from "./operation-reports";
 import "./reconciliation.css";
@@ -27,13 +28,15 @@ const views = ["Carga", "Resultados", "Historial", "Indicadores", "Reportes"] as
 type WorkspaceView = typeof views[number];
 const decisions: Status[] = ["Pendiente de revisión", "Conciliada", "Rechazada"];
 
-export function ReconciliationWorkspace({ organizationId, currency, reviewer, canDecide, initialView = "Carga" }: {
-  organizationId: string; currency: string; reviewer: string; canDecide: boolean; initialView?: WorkspaceView;
+export function ReconciliationWorkspace({ organizationId, currency, reviewer, canDecide, authenticated = false, initialView = "Carga" }: {
+  organizationId: string; currency: string; reviewer: string; canDecide: boolean; authenticated?: boolean; initialView?: WorkspaceView;
 }) {
   const { t, locale, timeZone } = useRegional();
   const dateTime = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "short", timeStyle: "short" });
   const key = reconciliationKey(organizationId);
+  const uploadKey = `${key}:uploads`;
   const batches = JSON.parse(useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(key) ?? empty, () => empty)) as Batch[];
+  const uploads = JSON.parse(useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(uploadKey) ?? empty, () => empty)) as UploadEntry[];
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [payments, setPayments] = useState<Source | null>(null);
   const [operations, setOperations] = useState<Source | null>(null);
@@ -46,7 +49,8 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
   const [filterDate, setFilterDate] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
   const [rates, setRates] = useState<Rates>({ MXN: 1 });
-  const [reading, setReading] = useState(0);
+  const [reading, setReading] = useState(false);
+  const [pickerVersion, setPickerVersion] = useState(0);
   const batch = batches.find(({ id }) => id === batchId) ?? batches[0];
   const result = batch?.results.find((item) => item.key === selected);
   const money = (amount: number, unit = currency) => new Intl.NumberFormat(locale, { style: "currency", currency: unit }).format(amount / 100);
@@ -62,20 +66,21 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
     window.dispatchEvent(new Event(reconciliationChanged));
   }
 
-  async function importFile(file: File | undefined, setSource: (source: Source | null) => void) {
+  function completeUpload(entry: Omit<UploadEntry, "reviewer">, records: RecordEntry[]) {
     setNotice("");
-    setSource(null);
-    if (!file) return;
-    setReading((current) => current + 1);
+    const setSource = entry.source === "SOURCE_A" ? setOperations : setPayments;
+    setSource(entry.ready ? { name: entry.filename, records } : null);
     try {
-      setSource({ name: file.name, records: await readFinancialFile(file) });
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "No se pudo leer el archivo.");
-    } finally { setReading((current) => current - 1); }
+      const recent = JSON.parse(localStorage.getItem(uploadKey) ?? empty) as UploadEntry[];
+      localStorage.setItem(uploadKey, JSON.stringify([{ ...entry, reviewer }, ...recent]));
+      window.dispatchEvent(new Event(reconciliationChanged));
+    } catch {
+      setNotice("No se pudo guardar el historial en este navegador.");
+    }
   }
 
   function run() {
-    if (!payments || !operations) return;
+    if (!payments || !operations || reading) return;
     const entry = {
       id: crypto.randomUUID(), date: new Date().toISOString(),
       payments: payments.name, operations: operations.name,
@@ -127,7 +132,7 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
     const current = result?.[side];
     if (!batch || !result || !current || !canDecide) return;
     const data = new FormData(event.currentTarget);
-    const normalized = normalizeRecord(Object.fromEntries(financialColumns.map((key) => [key, String(data.get(key) ?? "")])), current.line);
+    const normalized = normalizeRecord(Object.fromEntries(financialColumns.map((key) => [key, String(data.get(key) ?? "")])), current.line, true, side === "payment" ? "SOURCE_B" : "SOURCE_A");
     if (normalized.issues?.length) { setNotice(`Campos inválidos: ${normalized.issues.join(", ")}.`); return; }
     const correction = { ...normalized, original: current.original };
     const status = "Pendiente de revisión" as const;
@@ -163,15 +168,17 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
   return <div className="page reconciliation-workspace">
     {initialView !== "Indicadores" && <section className="welcome"><div><h1><T s={initialView === "Reportes" ? "Reportes" : "Procesar conciliación"} /></h1>{initialView !== "Reportes" && <p><T s="Carga archivos, compara los registros y da seguimiento a cada excepción." /></p>}</div></section>}
     {initialView !== "Indicadores" && initialView !== "Reportes" && <div className="recon-tabs" aria-label="Vistas de conciliación">
-      {views.map((item) => <button key={item} aria-pressed={view === item} onClick={() => { setView(item); setNotice(""); setSelected(""); }}>{t(item)}</button>)}
+      {views.map((item) => <button key={item} disabled={reading} aria-pressed={view === item} onClick={() => { setView(item); setNotice(""); setSelected(""); }}>{t(item)}</button>)}
     </div>}
     {view === "Carga" && <section className="card management-card">
       <h2><T s="Cargar pagos y operaciones" /></h2>
-      <p>CSV o Excel (.xlsx). <code>{financialColumns.join(", ")}</code></p>
+      <p>CSV o Excel (.xlsx), hasta 2 MB por archivo. Encabezados: <code>id_transaccion, {financialColumns.slice(1).join(", ")}</code></p>
       <p>Monedas: MXN, ARS y COP. Estados admitidos: {paymentStates.join(", ")}.</p>
+      <p>Fuente A: la referencia bancaria es opcional. Fuente B: la factura y el cliente son opcionales.</p>
+      {(operations || payments) && <p role="status">Fuente A: {operations?.name ?? "pendiente"} · Fuente B: {payments?.name ?? "pendiente"}</p>}
       <div className="recon-grid">
-        <SourceInput label="Fuente A · Facturación y cuentas por cobrar" source={operations} reading={!!reading} onChange={(file) => void importFile(file, setOperations)} />
-        <SourceInput label="Fuente B · Movimientos bancarios y pagos" source={payments} reading={!!reading} onChange={(file) => void importFile(file, setPayments)} />
+        <SourceUpload key={`A:${pickerVersion}`} source="SOURCE_A" authenticated={authenticated} disabled={reading} onBusy={setReading} onReset={() => setOperations(null)} onComplete={completeUpload} />
+        <SourceUpload key={`B:${pickerVersion}`} source="SOURCE_B" authenticated={authenticated} disabled={reading} onBusy={setReading} onReset={() => setPayments(null)} onComplete={completeUpload} />
       </div>
       <fieldset className="recon-rates">
         <legend><T s="Tasas de cambio de prueba · MXN por unidad" /></legend>
@@ -181,17 +188,28 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
         }} /></label>)}
       </fieldset>
       <div className="member-actions">
-        <button className="secondary-btn" onClick={() => {
+        {!authenticated && <button className="secondary-btn" disabled={reading} onClick={() => {
+          setPickerVersion((current) => current + 1);
           setPayments({ name: "Pagos de ejemplo", records: parseRecords(demoPayments, true) });
           setOperations({ name: "Operaciones de ejemplo", records: parseRecords(demoOperations, true) });
           setNotice("");
-        }}><T s="Usar datos de prueba" /></button>
+        }}><T s="Usar datos de prueba" /></button>}
         <button className="primary" disabled={!payments || !operations || !!reading} onClick={run}><Play /><T s="Ejecutar conciliación" /></button>
       </div>
     </section>}
     {view === "Historial" && <section className="card management-card">
       <h2><T s="Historial de cargas" /></h2>
-      {!batches.length && <p><T s="Todavía no has procesado archivos en esta organización." /></p>}
+      <p>Actividad registrada en este navegador.</p>
+      {!uploads.length && <p><T s="Todavía no has procesado archivos en esta organización." /></p>}
+      <ul className="team-list">{uploads.map((item) => <li key={item.id}>
+        <div>
+          <strong>{item.filename}{item.sheet ? ` · ${item.sheet}` : ""}</strong>
+          <p><T s={sourceLabels[item.source]} /> · {item.reviewer} · {dateTime.format(new Date(item.date))}</p>
+          <p>{item.destination} · {item.ready ? "Completada" : "Con errores"} · {item.message}</p>
+          <UploadIssues issues={item.issues} />
+        </div>
+      </li>)}</ul>
+      {batches.length > 0 && <h3>Procesos de conciliación</h3>}
       <ul className="team-list">{batches.map((item) => <li key={item.id}>
         <div><strong>Fuente A · {item.operations} / Fuente B · {item.payments}</strong><p>{dateTime.format(new Date(item.date))} · {item.reviewer ?? "—"} · {item.results.length} <T s="casos" /> · {summarize(item.results).matched} conciliados</p></div>
         <button className="text-btn" onClick={() => openBatch(item.id)}><T s="Ver resultados" /></button>
@@ -218,7 +236,7 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
             {canDecide && record && <details><summary><T s="Corregir datos" /></summary>
               <form className="management-form" onSubmit={(event) => correct(event, side)}>
                 {Object.entries({ id: record.id, factura: record.invoice, fecha: record.date, importe: record.cents === null ? "" : String(record.cents / 100), moneda: record.currency, cliente: record.customer, referencia: record.reference, estado: record.paymentStatus })
-                  .map(([field, value]) => <label key={field}>{field}<input name={field} defaultValue={value ?? ""} required maxLength={120} /></label>)}
+                  .map(([field, value]) => <label key={field}>{field}<input name={field} defaultValue={value ?? ""} required={side === "operation" ? field !== "referencia" : !["factura", "cliente"].includes(field)} maxLength={120} /></label>)}
                 <label><T s="Observación" /><textarea name="nota" required maxLength={500} /></label>
                 <button className="primary"><T s="Guardar corrección" /></button>
               </form>
@@ -254,18 +272,6 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
     {view === "Reportes" && <OperationReports batches={batches} />}
     {notice && <p className="save-message" role="status">{t(notice)}</p>}
   </div>;
-}
-
-function SourceInput({ label, source, reading, onChange }: { label: string; source: Source | null; reading: boolean; onChange: (file?: File) => void }) {
-  const invalid = source?.records.filter((item) => item.issues?.length) ?? [];
-  const duplicates = source ? source.records.length - new Set(source.records.map((item) => item.id)).size : 0;
-  return <section className="recon-box recon-file">
-    <label><FileUp aria-hidden="true" /><strong><T s={label} /></strong>
-      <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={reading} onChange={(event) => { onChange(event.target.files?.[0]); event.target.value = ""; }} />
-    </label>
-    {source && <small>{source.name} · {source.records.length} registros · {invalid.length} con campos inválidos · {duplicates} ID repetidos</small>}
-    {!!invalid.length && <details><summary><T s="Ver errores por fila" /></summary><ul>{invalid.map((item) => <li key={item.line}>Fila {item.line}: {item.issues?.join(", ")}</li>)}</ul></details>}
-  </section>;
 }
 
 function ReviewAnalysis({ result, repeated }: { result: Result; repeated: number }) {

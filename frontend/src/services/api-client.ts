@@ -1,3 +1,4 @@
+/** Distingue errores de configuración, red y respuestas de FastAPI. */
 export class ApiError extends Error {
   constructor(readonly kind: "configuration" | "network" | "http" | "response", readonly status?: number) {
     super(kind);

@@ -84,7 +84,9 @@ export function Dashboard({ preview = false }: { preview?: boolean }) {
   </RegionalProvider>;
 }
 
-export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: () => void; backend?: boolean }) {
+export function Login({ onEnterPreview, backend = false, logoutUnconfirmed = false }: {
+  onEnterPreview?: () => void; backend?: boolean; logoutUnconfirmed?: boolean;
+}) {
   const router = useRouter();
   const { t } = useRegional();
   const [showPassword, setShowPassword] = useState(false);
@@ -142,6 +144,7 @@ export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: ()
           {!backend && <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>}
         </div>
         {error && <p className="login-error" role="alert">{t(error)}</p>}
+        {logoutUnconfirmed && <p role="status">Cerraste sesión en este navegador. FastAPI no confirmó la revocación del token.</p>}
         <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : onEnterPreview ? "Iniciar sesión" : "Ingresar")}</button>
         <div className="login-links"><Link href={backend ? "/recuperar" : "/demo/recuperar"}><T s="Olvidé mi contraseña" /></Link>
           {backend && <Link href="/demo"><T s="Abrir demo" /></Link>}
@@ -249,7 +252,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
         </div>}
         {view === "Comercios" ? <Merchants /> :
           view === "Equipo" ? accountScope
-            ? <div className="page"><h1>Equipo</h1><p>La gestión de usuarios está pendiente de conectar al contrato de datos públicos del backend.</p></div>
+            ? <div className="page"><h1>Equipo</h1><p>La integración de la gestión de usuarios está pendiente.</p></div>
             : isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
           view === "Conexiones" ? <Connections /> :
           view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} saveWorkspace={saveWorkspace} /> :
@@ -257,6 +260,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
             key={`${organization.id}:${view}`}
             organizationId={recordsOrganization.id} currency={organization.currency} reviewer={identity.email}
             canDecide={isAdmin}
+            authenticated={Boolean(accountScope)}
             initialView={view === "Resumen" ? "Indicadores" : view === "Reportes" ? "Reportes" : view === "Cargas y resultados" ? "Carga" : "Resultados"}
           />}
       </main>

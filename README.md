@@ -1,5 +1,7 @@
 # 🔐 RF-03: Control de Acceso por Roles (RBAC)
 
+La [guía del frontend](frontend/README.md) cubre la instalación, las pantallas, los contratos de API y las pruebas de aceptación de la aplicación web.
+
 Backend **AI Financial Agent** · Python + FastAPI · PostgreSQL
 
 ## 📑 Contenido
