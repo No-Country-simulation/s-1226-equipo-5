@@ -75,16 +75,19 @@ const initials = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => w
 
 export function Dashboard({ preview = false }: { preview?: boolean }) {
   const [entered, setEntered] = useState(false);
-  const snapshot = useSyncExternalStore(subscribeAuth, () => authSnapshot(preview), () => initialAuthSnapshot(preview));
+  const guest = preview && entered;
+  const snapshot = useSyncExternalStore(subscribeAuth, () => authSnapshot(guest), () => initialAuthSnapshot(guest));
   const session = JSON.parse(snapshot) as { identity: Identity; users: ManagedUser[] } | null;
   return <RegionalProvider>
-    {session && (!preview || entered)
-      ? <WorkspaceDashboard key={session.identity.email} identity={session.identity} users={session.users} preview={preview} onExit={preview ? () => setEntered(false) : logout} />
+    {session
+      ? <WorkspaceDashboard key={session.identity.email} identity={session.identity} users={session.users} preview={guest} onExit={guest ? () => setEntered(false) : logout} />
       : <Login onEnterPreview={preview ? () => setEntered(true) : undefined} />}
   </RegionalProvider>;
 }
 
-export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: () => void; backend?: boolean }) {
+export function Login({ onEnterPreview, backend = false, logoutUnconfirmed = false }: {
+  onEnterPreview?: () => void; backend?: boolean; logoutUnconfirmed?: boolean;
+}) {
   const router = useRouter();
   const { t } = useRegional();
   const [showPassword, setShowPassword] = useState(false);
@@ -94,11 +97,11 @@ export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: ()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    if (onEnterPreview) {
+    const data = new FormData(event.currentTarget);
+    if (onEnterPreview && !String(data.get("email") ?? "").trim() && !data.get("password")) {
       onEnterPreview();
       return;
     }
-    const data = new FormData(event.currentTarget);
     setError("");
     setPending(true);
     try {
@@ -142,7 +145,9 @@ export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: ()
           {!backend && <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>}
         </div>
         {error && <p className="login-error" role="alert">{t(error)}</p>}
+        {logoutUnconfirmed && <p role="status">Cerraste sesión en este navegador. FastAPI no confirmó la revocación del token.</p>}
         <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : onEnterPreview ? "Iniciar sesión" : "Ingresar")}</button>
+        {onEnterPreview && <p className="login-links">Si dejas ambos campos vacíos, entrarás como invitado.</p>}
         <div className="login-links"><Link href={backend ? "/recuperar" : "/demo/recuperar"}><T s="Olvidé mi contraseña" /></Link>
           {backend && <Link href="/demo"><T s="Abrir demo" /></Link>}
         </div>
@@ -174,7 +179,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
   const recordsOrganization = accountScope ? { ...organization, id: `${accountScope}:${organization.id}` } : organization;
   const reconciliationData = useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(reconciliationKey(recordsOrganization.id)) ?? "[]", () => "[]");
   const pendingCases = summarize((JSON.parse(reconciliationData) as Batch[])[0]?.results ?? []).pending;
-  const displayName = !accountScope && identity.email === "admin@nexo.demo" ? workspace.profile.name : identity.name;
+  const displayName = preview ? t("Invitado") : identity.name;
   const firstName = displayName.split(/\s+/)[0];
 
   const go = (item: View) => { setView(item); setSidebar(false); };
@@ -218,7 +223,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
         </nav>
         <div className="sidebar-bottom">
           <button className="health connections-link" onClick={() => go("Conexiones")}><span><i /><T s="Fuentes de conciliación" /></span><small><T s="Ver estado de las 3 fuentes de demo" /></small></button>
-          <div className="profile"><div className="avatar">{initials(displayName)}</div><div><span>{displayName}</span><small>{t(isAdmin ? "Administrador financiero" : "Analista de operaciones")}</small></div></div>
+          <div className="profile"><div className="avatar">{initials(displayName)}</div><div><span>{displayName}</span><small>{preview ? t("Demo") : identity.email}</small><small>{t(isAdmin ? "Administrador financiero" : "Analista de operaciones")}</small></div></div>
           <button type="button" className="logout-button" onClick={onExit}><T s="Cerrar sesión" /></button>
         </div>
       </aside>
@@ -249,7 +254,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
         </div>}
         {view === "Comercios" ? <Merchants /> :
           view === "Equipo" ? accountScope
-            ? <div className="page"><h1>Equipo</h1><p>La gestión de usuarios está pendiente de conectar al contrato de datos públicos del backend.</p></div>
+            ? <div className="page"><h1>Equipo</h1><p>La integración de la gestión de usuarios está pendiente.</p></div>
             : isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
           view === "Conexiones" ? <Connections /> :
           view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} saveWorkspace={saveWorkspace} /> :
@@ -257,6 +262,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
             key={`${organization.id}:${view}`}
             organizationId={recordsOrganization.id} currency={organization.currency} reviewer={identity.email}
             canDecide={isAdmin}
+            authenticated={Boolean(accountScope)}
             initialView={view === "Resumen" ? "Indicadores" : view === "Reportes" ? "Reportes" : view === "Cargas y resultados" ? "Carga" : "Resultados"}
           />}
       </main>

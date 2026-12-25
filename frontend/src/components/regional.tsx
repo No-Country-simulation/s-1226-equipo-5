@@ -32,6 +32,7 @@ function subscribe(callback: () => void) {
   };
 }
 
+/** Comparte preferencias regionales con un estado inicial estable durante la hidratación. */
 export function RegionalProvider({ children }: { children: ReactNode }) {
   const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(preferenceKey) ?? initial, () => initial);
   const saved = JSON.parse(raw) as typeof defaultPreferences;

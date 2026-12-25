@@ -5,6 +5,7 @@ type Answer = { summary: string; details?: string[] };
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const words = (value: string) => normalize(value).match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
 
+/** Responde consultas sobre los lotes de la organización disponibles en el navegador. */
 export function answerClara(question: string, batches: Batch[], currency: string, locale = "es-419", timeZone = "America/Caracas"): Answer {
   const t = (value: string, count?: number) => translate(locale, value).replace("{count}", String(count ?? ""));
   const date = (value: string) => new Date(value).toLocaleString(locale, { timeZone });

@@ -4,7 +4,8 @@ import { T, useRegional } from "./regional";
 import { FinancialLogo } from "./financial-logo";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { register, requestPasswordReset, resetPassword } from "./demo-auth";
 import { registerAccount, requestRecovery, resetAccountPassword } from "@/services/auth-service";
 import { ApiError } from "@/services/api-client";
@@ -16,6 +17,8 @@ const headings = {
   forgot: ["Recuperar contraseña", "Ingresa el correo que usaste para crear tu cuenta.", "Generar enlace de recuperación"],
   reset: ["Crear nueva contraseña", "Escribe y confirma tu nueva contraseña.", "Guardar contraseña"],
 };
+const backendPasswordMin = 6;
+const backendPasswordMaxBytes = 72;
 
 export function AccountForm({ mode, token = "", backend = false }: { mode: Mode; token?: string; backend?: boolean }) {
   const { t } = useRegional();
@@ -31,12 +34,23 @@ export function AccountForm({ mode, token = "", backend = false }: { mode: Mode;
     setPending(true);
     setError("");
     try {
+      const password = String(data.get("password") ?? "");
+      if (mode !== "forgot" && password !== data.get("confirmation")) {
+        setError("Las contraseñas deben coincidir exactamente, incluidos mayúsculas, acentos y símbolos.");
+        return;
+      }
       if (backend) {
         const email = String(data.get("email") ?? "").trim();
-        const password = String(data.get("password") ?? "");
-        if (mode !== "forgot" && password !== data.get("confirmation")) {
-          setError("Las contraseñas deben coincidir.");
-          return;
+        if (mode !== "forgot") {
+          if ([...password].length < backendPasswordMin) {
+            setError("Usa al menos 6 caracteres.");
+            return;
+          }
+          // FastAPI usa bcrypt. El límite en bytes evita que se pierda parte de la contraseña.
+          if (new TextEncoder().encode(password).length > backendPasswordMaxBytes) {
+            setError("La contraseña supera los 72 bytes. Los acentos y algunos símbolos ocupan más de un byte.");
+            return;
+          }
         }
         if (mode === "register") await registerAccount(email, password, String(data.get("name") ?? "").trim());
         else if (mode === "forgot") await requestRecovery(email);
@@ -79,9 +93,12 @@ export function AccountForm({ mode, token = "", backend = false }: { mode: Mode;
               {mode === "register" && <label><T s="Nombre completo" /><input name="name" autoComplete="name" required maxLength={80} /></label>}
               {mode !== "reset" && <label><T s="Correo electrónico" /><input name="email" type="email" autoComplete="email" required maxLength={254} /></label>}
               {mode !== "forgot" && <>
-                <label>{t(mode === "reset" ? "Nueva contraseña" : "Contraseña")}<input name="password" type="password" autoComplete="new-password" minLength={backend ? 6 : 8} maxLength={128} required /></label>
-                <label><T s="Confirmar contraseña" /><input name="confirmation" type="password" autoComplete="new-password" minLength={backend ? 6 : 8} maxLength={128} required /></label>
-                <small>{t(backend ? "Usa al menos 6 caracteres." : "Usa al menos 8 caracteres.")}</small>
+                <AccountPasswordField label={mode === "reset" ? "Nueva contraseña" : "Contraseña"} name="password" minLength={backend ? backendPasswordMin : 8} />
+                <AccountPasswordField label="Confirmar contraseña" name="confirmation" minLength={backend ? backendPasswordMin : 8} />
+                <small id="account-password-guidance">
+                  {t(backend ? "Usa al menos 6 caracteres." : "Usa al menos 8 caracteres.")}{" "}
+                  {t("Puedes usar mayúsculas, minúsculas, acentos y símbolos. Escríbelos igual en ambos campos.")}
+                </small>
               </>}
             </div>
             {error && <p className="login-error" role="alert">{t(error)}</p>}
@@ -96,4 +113,24 @@ export function AccountForm({ mode, token = "", backend = false }: { mode: Mode;
       </section>
     </main>
   );
+}
+
+function AccountPasswordField({ label, name, minLength }: {
+  label: string;
+  name: "password" | "confirmation";
+  minLength: number;
+}) {
+  const id = useId();
+  const { t } = useRegional();
+  const [visible, setVisible] = useState(false);
+
+  return <div className="password-field">
+    <label htmlFor={id}>{t(label)}</label>
+    <div className="password-control">
+      <input id={id} name={name} type={visible ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="account-password-guidance" minLength={minLength} maxLength={128} required />
+      <button type="button" aria-label={t(visible ? "Ocultar contraseña" : "Mostrar contraseña")} aria-controls={id} onClick={() => setVisible(!visible)}>
+        {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+      </button>
+    </div>
+  </div>;
 }
