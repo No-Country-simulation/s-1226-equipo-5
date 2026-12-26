@@ -1,0 +1,686 @@
+.login-entry {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 68% 5%, #e3f4ed, transparent 68%), var(--bg);
+}
+
+.login-entry-header {
+  min-height: 72px;
+  padding: 12px max(24px, calc((100% - 1120px) / 2));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+
+.login-entry-header .financial-logo { font-size: 21px; }
+.login-entry-header .login-register { white-space: nowrap; }
+@media (max-width: 860px) {
+  .login-entry-header { flex-wrap: wrap; }
+  .login-entry-header .regional-controls { order: 1; flex: 0 0 100%; }
+}
+.login-register {
+  background: #e7f5ee;
+  color: #125941;
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.login-register:hover { background: #d6eee2; }
+
+.login-entry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 72px);
+  max-width: 1168px;
+  min-height: calc(100dvh - 72px);
+  margin: 0 auto;
+  padding: 35px 24px;
+}
+
+.login-entry-grid .login-card { width: 100%; justify-self: center; }
+
+@media (max-width: 780px) {
+  .login-entry-grid { grid-template-columns: minmax(0, 1fr); align-content: center; padding: 24px 16px; }
+}
+
+.login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: radial-gradient(ellipse at top, #daf2e8, var(--bg) 62%);
+}
+
+.login-card {
+  width: min(100%, 450px);
+  padding: clamp(20px, 5vw, 36px);
+  box-shadow: var(--shadow);
+}
+
+.login-heading {
+  text-align: center;
+}
+
+.login-heading .financial-logo {
+  margin-bottom: 19px;
+}
+
+.financial-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  color: #123f32;
+  font: 800 clamp(24px, 7vw, 32px)/1 var(--font-manrope), sans-serif;
+  letter-spacing: -.045em;
+  white-space: nowrap;
+}
+
+.financial-character {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 1.55em;
+  aspect-ratio: 1;
+  border-radius: .48em;
+  background: linear-gradient(145deg, #218567, #103e34);
+  box-shadow: inset 0 0 0 1px #ffffff28;
+  animation: financial-float 4s ease-in-out infinite;
+}
+
+.financial-bars {
+  position: absolute;
+  inset: 18% 23% 44%;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.financial-holiday-hat {
+  position: absolute;
+  z-index: 1;
+  top: -.29em;
+  right: -.19em;
+  width: .83em;
+  height: .48em;
+  transform: rotate(22deg);
+}
+.financial-holiday-hat::before {
+  content: "";
+  position: absolute;
+  inset: 0 10% 20%;
+  background: #cc233e;
+  border-radius: 85% 96% 16% 18%;
+  transform: skewX(19deg);
+}
+.financial-holiday-hat::after {
+  content: "";
+  position: absolute;
+  inset: auto 7% 0;
+  height: 28%;
+  border-radius: 999px;
+  background: #fff9f2;
+}
+.financial-holiday-hat i {
+  position: absolute;
+  right: 0;
+  bottom: 25%;
+  width: 24%;
+  aspect-ratio: 1;
+  z-index: 1;
+  border-radius: 50%;
+  background: #fff9f2;
+}
+
+.financial-bars i {
+  width: 23%;
+  height: 45%;
+  border-radius: 2px;
+  background: #a5edcc;
+  transform-origin: bottom;
+  animation: financial-grow 4s ease-in-out infinite;
+}
+
+.financial-bars i:nth-child(2) { height: 72%; animation-delay: .12s; }
+.financial-bars i:nth-child(3) { height: 100%; animation-delay: .24s; }
+
+.financial-face {
+  position: absolute;
+  inset: 66% 25% 17%;
+}
+
+.financial-face::before,
+.financial-face::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #f5fff8;
+  animation: financial-blink 4s ease-in-out infinite;
+}
+
+.financial-face::before { left: 0; }
+.financial-face::after { right: 0; }
+
+.financial-face {
+  background: radial-gradient(ellipse at 50% 15%, transparent 48%, #f5fff8 53% 66%, transparent 70%) center top / 38% 76% no-repeat;
+}
+
+.topbar .financial-logo-compact {
+  font-size: 17px;
+  margin-right: 12px;
+}
+
+@keyframes financial-float {
+  0%, 78%, 100% { transform: translateY(0); }
+  88% { transform: translateY(-.08em) rotate(-4deg); }
+}
+
+@keyframes financial-grow {
+  0%, 72%, 100% { transform: scaleY(1); }
+  83% { transform: scaleY(.65); }
+  91% { transform: scaleY(1.08); }
+}
+
+@keyframes financial-blink {
+  0%, 59%, 65%, 100% { transform: scaleY(1); }
+  62% { transform: scaleY(.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .financial-character, .financial-bars i, .financial-face::before, .financial-face::after { animation: none; }
+}
+
+@media (max-width: 760px) {
+  .topbar .financial-wordmark { display: none; }
+}
+
+.login-card h1 {
+  font: 750 28px var(--font-manrope), sans-serif;
+}
+
+.login-card p,
+.login-card small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+.login-fields {
+  display: grid;
+  gap: 14px;
+  margin: 22px 0 16px;
+}
+
+.login-fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.login-fields input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #ccd8d2;
+  border-radius: 8px;
+  color: var(--ink);
+}
+
+.password-field {
+  display: grid;
+  gap: 6px;
+}
+
+.password-control {
+  position: relative;
+}
+
+.password-control input {
+  padding-right: 44px;
+}
+
+.password-control button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.password-control svg,
+.dashboard-logout svg {
+  width: 17px;
+  height: 17px;
+}
+
+.login-fields .remember-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.remember-choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.dashboard-logout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--green);
+  padding: 8px 10px;
+  margin-left: 10px;
+  font-size: 12px;
+}
+
+.dashboard-logout:hover {
+  background: var(--mint);
+}
+
+.clara-mascot {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  background: #e4f5ee;
+  animation: clara-wave 2.8s ease-in-out infinite;
+}
+
+.clara-mascot > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.assistant-panel header .clara-mascot { margin-top: 0; }
+.ai-fab .clara-mascot, .ai-fab .clara-mascot .financial-holiday-hat { display: block; }
+.clara-mascot .financial-holiday-hat {
+  top: -14%;
+  right: -4%;
+  width: 59%;
+  height: 39%;
+  margin: 0;
+}
+.assistant-panel header .clara-mascot .financial-holiday-hat i {
+  width: 24%;
+  height: auto;
+  margin: 0;
+  background: #fff9f2;
+}
+
+.clara-composer {
+  display: flex;
+  padding: 5px 5px 5px 12px;
+  border: 1px solid #ccd8d2;
+  border-radius: 10px;
+}
+
+.clara-composer input { min-width: 0; }
+.clara-composer button:disabled { opacity: .5; cursor: not-allowed; }
+.clara-question { margin-top: 16px; text-align: right; font-size: 13px; font-weight: 650; }
+.ai-answer li { margin-bottom: 5px; }
+
+.ask-clara .clara-mascot {
+  width: 26px;
+  height: 26px;
+}
+
+.clara-mascot-large {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+}
+
+
+@keyframes clara-wave {
+  0%, 62%, 100% { transform: translateY(0) rotate(0); }
+  73% { transform: translateY(-4px) rotate(-8deg); }
+  86% { transform: translateY(-2px) rotate(7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clara-mascot { animation: none; }
+}
+
+@media (max-width: 760px) {
+  .dashboard-logout span { display: none; }
+}
+
+.login-card .login-error {
+  color: #a02b25;
+  margin-bottom: 12px;
+}
+
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+.login-links a {
+  color: var(--green);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.login-card .primary {
+  width: 100%;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.logout-button {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 9px;
+  border: 1px solid #365449;
+  border-radius: 8px;
+  background: transparent;
+  color: #dbe9e3;
+  font-size: 12px;
+}
+
+.logout-button:hover {
+  background: #214438;
+}
+
+.sidebar {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.sidebar .brand,
+.sidebar .workspace-control,
+.sidebar-bottom {
+  flex-shrink: 0;
+}
+
+.sidebar nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #42685a transparent;
+}
+
+@media (max-height: 750px) {
+  .sidebar .brand { height: 54px; }
+  .sidebar .workspace { margin: 10px 0 6px; }
+  .sidebar .nav-label { padding-top: 9px; }
+  .sidebar .nav-label.secondary { margin-top: 5px; }
+  .sidebar nav button { height: 35px; }
+  .sidebar-bottom .health { margin-bottom: 5px; padding: 8px; }
+  .sidebar-bottom .profile { padding: 7px 5px; }
+  .sidebar-bottom .logout-button { margin-bottom: 8px; padding: 7px; }
+}
+
+.workspace-control,
+.notification-control {
+  position: relative;
+}
+
+.workspace-trigger {
+  width: 100%;
+  color: inherit;
+  text-align: left;
+}
+
+.workspace-trigger .workspace-icon {
+  display: grid;
+  flex: 0 0 31px;
+}
+
+.workspace-trigger small,
+.workspace-options small {
+  display: block;
+  margin-top: 3px;
+}
+
+.workspace-options,
+.notification-panel {
+  position: absolute;
+  z-index: 2;
+  padding: 8px;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.workspace-options {
+  top: calc(100% - 6px);
+  width: 100%;
+  background: #193129;
+  border: 1px solid #365449;
+}
+
+.workspace-options button,
+.notification-panel > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 7px;
+  text-align: left;
+  padding: 10px;
+  font-size: 12px;
+}
+
+.workspace-options button {
+  background: transparent;
+  color: white;
+}
+
+.workspace-options button:hover,
+.workspace-options button[aria-pressed="true"] {
+  background: #214438;
+}
+
+.workspace-options small {
+  color: #a9bbb4;
+}
+
+.workspace-options svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.connections-link,
+.profile-link {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.profile-link {
+  border: 0;
+  border-top: 1px solid #294038;
+  background: transparent;
+}
+
+.notification-panel {
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(310px, calc(100vw - 32px));
+  padding: 14px;
+}
+
+.notification-panel > button {
+  display: block;
+  margin-top: 8px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.notification-panel > button:hover {
+  background: var(--mint);
+}
+
+.notification-panel small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.management-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.management-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.management-form input,
+.management-form select,
+.organization-actions select {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.management-form > .primary {
+  justify-self: start;
+}
+
+.organization-actions,
+.member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.organization-actions {
+  margin-top: 16px;
+}
+
+.member-actions .secondary-btn,
+.organization-actions .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.save-message {
+  color: var(--green);
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.management-card {
+  padding: 22px;
+}
+
+.management-card .card-head svg {
+  width: 19px;
+  height: 19px;
+  color: var(--green);
+}
+
+.team-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.team-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.team-list p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.role-badge {
+  margin-left: auto;
+  background: var(--mint);
+  color: var(--green);
+  padding: 5px 9px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.settings-details {
+  margin: 15px 0 0;
+}
+
+.settings-details div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.settings-details dt {
+  color: var(--muted);
+}
+
+.settings-details dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+@media (max-width: 760px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+}

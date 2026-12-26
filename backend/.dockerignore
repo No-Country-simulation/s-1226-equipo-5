@@ -1,0 +1,30 @@
+# Secretos y archivos de entorno local
+.env
+.env.local
+.env.production
+
+# Volcados de base de datos (contienen credenciales)
+*.sql
+
+# Artefactos de Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# Git y editores
+.git/
+.vscode/
+.idea/
+
+# Documentación y dumps del proyecto
+project_dump_*.txt
+*.docx
+*.pdf
+
+# Frontend (no debe copiarse al contenedor backend)
+node_modules/
+.next/
+public/

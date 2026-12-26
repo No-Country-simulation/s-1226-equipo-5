@@ -1,0 +1,55 @@
+.login-carousel {
+  min-width: 0;
+  width: 100%;
+  max-width: 550px;
+  justify-self: center;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #112e28;
+  color: #f2fff9;
+  box-shadow: 0 20px 45px #173f3020;
+}
+.login-carousel-image { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; background: #244b41; }
+.login-carousel-image:focus-visible { outline: 2px solid #a5edcc; outline-offset: -3px; }
+.login-carousel-image img { object-fit: cover; opacity: 0; transition: opacity 380ms ease; }
+.login-carousel-image img.is-current { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .login-carousel-image img { transition: none; }
+}
+.login-carousel-copy { padding: 18px 24px 8px; }
+.login-carousel-copy h2 { font: 750 clamp(21px, 3vw, 30px)/1.2 var(--font-manrope), sans-serif; }
+.login-carousel-copy p { margin-top: 6px; color: #c8e1d9; font-size: 14px; line-height: 1.5; }
+.login-carousel-controls { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 14px 15px; }
+.login-carousel-controls button { display: grid; place-items: center; width: 36px; height: 36px; background: transparent; color: #e1fbf0; border: 0; border-radius: 50%; }
+.login-carousel-controls button:hover { background: #ffffff20; }
+.login-carousel-controls .login-carousel-dot { width: 30px; }
+.login-carousel-dot::after { content: ""; background: #8ab2a4; width: 7px; height: 7px; border-radius: 50%; }
+.login-carousel-dot[aria-pressed="true"]::after { background: #e1fbf0; width: 13px; border-radius: 99px; }
+.login-footer { background: #112e28; color: #e4f4ee; padding: 32px 24px; }
+.login-footer-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 24px; }
+.login-footer h2 { font-size: 14px; margin: 0 0 10px; }
+.login-footer p, .login-footer a { color: #c8e1d9; font-size: 13px; line-height: 1.6; }
+.login-footer p { margin-top: 9px; max-width: 260px; }
+.login-footer .financial-logo { color: #e4f4ee; font-size: 21px; }
+.login-footer-list { list-style: none; padding: 0; margin: 0; color: #c8e1d9; font-size: 13px; line-height: 1.5; }
+.login-footer-list li { padding: 7px 0; border-top: 1px solid #ffffff18; }
+.login-footer-list a { text-underline-offset: 3px; }
+.login-footer-list summary { cursor: pointer; }
+.login-footer-office { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.login-footer-socials { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; padding: 0; margin: 0; }
+.login-footer-office strong { color: #a5edcc; }
+.login-footer-socials a {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #a5edcc3d;
+  border-radius: 9px;
+  background: #a5edcc12;
+}
+.login-footer-socials img { filter: brightness(0) saturate(100%) invert(91%) sepia(17%) saturate(679%) hue-rotate(89deg) brightness(96%); }
+.login-footer-socials a:hover, .login-footer-socials a:focus-visible { background: #a5edcc2b; }
+@media (max-width: 780px) {
+  .login-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) { .login-footer-grid { grid-template-columns: 1fr; } }
