@@ -9,7 +9,12 @@ from app.schemas.upload import (
     StructureValidationErrorDetail,
     UploadResponse,
     UploadStatus,
+    ValidationIssue,
 )
+from app.services.reconciliation.amount_validator import validate_amount
+from app.services.reconciliation.currency_validator import validate_currency
+from app.services.reconciliation.date_normalizer import DatePolicy, normalize_date
+from app.services.reconciliation.identifier_normalizer import normalize_identifier
 
 # Mapeo canónico RF-08 -> alias aceptados en columnas del archivo
 CANONICAL_COLUMN_ALIASES: dict[str, list[str]] = {
@@ -123,12 +128,13 @@ def validate_and_persist_records(
     # 2. Validación de campos obligatorios fila por fila (RF-10)
     required_fields = REQUIRED_FIELDS_BY_SOURCE[source_type]
     row_errors: list[RowValidationError] = []
-    valid_records_to_insert: list[FinancialRecord] = []
+    records_to_insert: list[FinancialRecord] = []
 
     for _, row in df.iterrows():
         excel_row = int(row["__excel_row_number__"])
         canonical_row: dict[str, str | None] = {
-            canonical: row[file_col] for canonical, file_col in col_mapping.items()
+            canonical: (None if pd.isna(row[file_col]) else str(row[file_col]))
+            for canonical, file_col in col_mapping.items()
         }
 
         missing_in_row = [
@@ -136,33 +142,71 @@ def validate_and_persist_records(
             if canonical_row.get(field) is None or str(canonical_row.get(field)).strip() == ""
         ]
 
-        if missing_in_row:
+        date_result = normalize_date(canonical_row.get("operation_date"), DatePolicy.STRICT)
+        amount_result = validate_amount(canonical_row.get("amount"))
+        currency_result = validate_currency(canonical_row.get("currency"))
+        normalized_identifiers = {
+            field: normalize_identifier(canonical_row[field])
+            for field in ("transaction_id", "invoice_number", "bank_reference")
+            if canonical_row.get(field) is not None and str(canonical_row[field]).strip()
+        }
+
+        field_results = {
+            "operation_date": date_result,
+            "amount": amount_result,
+            "currency": currency_result,
+            **normalized_identifiers,
+        }
+        issues = [
+            ValidationIssue(
+                field=field,
+                error_code=result.error_code,
+                message=result.message,
+                original_value=canonical_row.get(field),
+            )
+            for field, result in field_results.items()
+            if not result.valid
+        ]
+        if missing_in_row or issues:
             row_errors.append(
                 RowValidationError(
                     row_number=excel_row,
                     missing_fields=missing_in_row,
+                    issues=issues,
                     raw_values=canonical_row,
                 )
             )
-        else:
-            valid_records_to_insert.append(
-                FinancialRecord(
-                    row_number=excel_row,
-                    source_type=source_type,
-                    transaction_id=canonical_row["transaction_id"],
-                    invoice_number=canonical_row["invoice_number"],
-                    operation_date=canonical_row["operation_date"],
-                    amount=canonical_row["amount"],
-                    currency=canonical_row["currency"],
-                    customer=canonical_row["customer"],
-                    bank_reference=canonical_row["bank_reference"],
-                    payment_status=canonical_row["payment_status"],
-                    raw_payload=canonical_row,
-                )
+
+        # Keep original source values in the model columns and raw_payload.
+        # Canonical working values and findings live under a separate key.
+        validation_snapshot = {
+            "normalized": {
+                "operation_date": date_result.value,
+                "amount": amount_result.value,
+                "currency": currency_result.value,
+                **{field: result.value for field, result in normalized_identifiers.items()},
+            },
+            "issues": [issue.model_dump() for issue in issues],
+        }
+        raw_payload = {**canonical_row, "_validation": validation_snapshot}
+        records_to_insert.append(
+            FinancialRecord(
+                row_number=excel_row,
+                source_type=source_type,
+                transaction_id=canonical_row.get("transaction_id"),
+                invoice_number=canonical_row.get("invoice_number"),
+                operation_date=canonical_row.get("operation_date"),
+                amount=canonical_row.get("amount"),
+                currency=canonical_row.get("currency"),
+                customer=canonical_row.get("customer"),
+                bank_reference=canonical_row.get("bank_reference"),
+                payment_status=canonical_row.get("payment_status"),
+                raw_payload=raw_payload,
             )
+        )
 
     total_rows = len(df)
-    valid_count = len(valid_records_to_insert)
+    valid_count = total_rows - len(row_errors)
     error_count = len(row_errors)
 
     # Bloquea el paso automático a conciliación si existen errores obligatorios (RF-10)
@@ -191,11 +235,11 @@ def validate_and_persist_records(
     db.add(batch)
     db.flush()  # Obtiene batch.id antes de asociar registros
 
-    for record in valid_records_to_insert:
+    for record in records_to_insert:
         record.batch_id = batch.id
 
-    if valid_records_to_insert:
-        db.bulk_save_objects(valid_records_to_insert)
+    if records_to_insert:
+        db.bulk_save_objects(records_to_insert)
 
     db.commit()
     db.refresh(batch)
@@ -203,7 +247,7 @@ def validate_and_persist_records(
     message = (
         "Archivo procesado correctamente y listo para normalización/conciliación."
         if ready_for_reconciliation
-        else f"Se detectaron {error_count} fila(s) con campos obligatorios faltantes. Corrija los errores antes de conciliar."
+        else f"Se detectaron {error_count} fila(s) con campos faltantes o valores inválidos. Revise las incidencias antes de conciliar."
     )
 
     return UploadResponse(
