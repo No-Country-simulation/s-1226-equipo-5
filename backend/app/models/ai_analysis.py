@@ -15,11 +15,16 @@
 #   cuántos tokens consumió y cuándo lo hizo.
 #
 # Relación con otros modelos:
-#   - Pertenece a ReconciliationResult (N:1): un resultado de conciliación
-#     puede tener múltiples análisis de IA a lo largo del tiempo (ej: si se
-#     re-analiza con otro modelo o prompt).
-#   - La FK reconciliation_result_id garantiza integridad referencial:
-#     si se borra el resultado padre, se borran sus análisis en cascada.
+#   - Pertenece a ReconciliationResult (N:1) a nivel de BASE DE DATOS mediante
+#     la FK `reconciliation_result_id` (con ON DELETE CASCADE).
+#   - ⚠️ La relación ORM bidireccional (relationship()) está DESACTIVADA de
+#     forma temporal porque la clase `ReconciliationResult` aún no existe en
+#     el proyecto (módulo `app.models.reconciliation` pendiente). Incluir el
+#     relationship() provocaba en el arranque:
+#       "expression 'ReconciliationResult' failed to locate a name"
+#     Ver el bloque TODO al final del archivo para reactivarla.
+#   - La integridad referencial NO se pierde: la FK, el índice y el CASCADE
+#     siguen definidos a nivel de esquema PostgreSQL.
 #
 # Convenciones del proyecto:
 #   - Hereda de Base (declarative_base) definido en app/models/__init__.py.
@@ -38,8 +43,10 @@ from datetime import datetime
 # tipos de datos y constructores de columnas de SQLAlchemy.
 from sqlalchemy import Column, Integer, String, Text, JSON, DateTime, ForeignKey
 
-# relationship: define la relación ORM con otros modelos (ReconciliationResult).
-from sqlalchemy.orm import relationship
+# relationship: se importa para documentar la reactivación futura del
+# vínculo ORM con ReconciliationResult (ver TODO al final de la clase).
+# Si en esta versión no se usa, el import queda como preparación explícita.
+from sqlalchemy.orm import relationship  # noqa: F401 (uso futuro documentado)
 
 # Base: clase base declarativa compartida por todos los modelos del proyecto.
 # Está definida en app/models/__init__.py y expone metadata común.
@@ -70,13 +77,19 @@ class AIAnalysis(Base):
         model_used: identificador del modelo (ej: gemini-1.5-flash).
         tokens_used: cantidad de tokens consumidos (control de costos).
         analyzed_at: marca de tiempo UTC del análisis.
+
+    Nota sobre relaciones:
+        La relación ORM hacia ReconciliationResult está desactivada
+        temporalmente (la clase destino no existe aún). La navegación
+        padre-hijo se realiza por ahora mediante consultas explícitas:
+            db.query(ReconciliationResult).get(analysis.reconciliation_result_id)
     """
 
     # Nombre exacto de la tabla en PostgreSQL (debe coincidir con el dump).
     __tablename__ = "ai_analyses"
 
     # --------------------------------------------------------------------------
-    # IDENTIDAD Y RELACIÓN
+    # IDENTIDAD Y RELACIÓN (a nivel de esquema)
     # --------------------------------------------------------------------------
     # id: clave primaria autoincremental.
     # - Integer: tipo de dato (entero de 32 bits).
@@ -93,6 +106,8 @@ class AIAnalysis(Base):
     # reconciliation_result_id: clave foránea que vincula este análisis
     # con un resultado de conciliación específico.
     # - ForeignKey("reconciliation_results.id"): referencia a la PK de la tabla padre.
+    #   NOTA: la tabla reconciliation_results YA existe en el esquema (dump),
+    #   por lo que la FK se crea correctamente aunque la CLASE ORM aún no exista.
     # - ondelete="CASCADE": si se borra el resultado padre, se borran sus análisis.
     # - nullable=False: todo análisis DEBE pertenecer a un resultado (integridad).
     # - index=True: optimiza consultas por este campo (muy frecuente en el flujo).
@@ -197,25 +212,38 @@ class AIAnalysis(Base):
     )
 
     # --------------------------------------------------------------------------
-    # RELACIONES ORM
+    # RELACIONES ORM — DESACTIVADAS TEMPORALMENTE
     # --------------------------------------------------------------------------
-    # Relación inversa: permite acceder al resultado de conciliación padre
-    # desde un objeto AIAnalysis.
+    # ⚠️ DECISIÓN DE DISEÑO (fix deploy Render):
+    #   La relación bidireccional hacia ReconciliationResult fue eliminada
+    #   porque la clase `ReconciliationResult` NO está definida aún en el
+    #   proyecto (el módulo `app.models.reconciliation` es pendiente).
+    #   SQLAlchemy resuelve los nombres de clases al configurar los mappers
+    #   (Base.metadata.create_all / primera query) y fallaba con:
+    #     "expression 'ReconciliationResult' failed to locate a name"
+    #   Esto degradaba el startup ([startup] Advertencia: no se pudo verificar
+    #   PostgreSQL) sin aportar beneficio funcional: ningún endpoint ni
+    #   servicio consume hoy `analysis.reconciliation_result`.
     #
-    # Ejemplo de uso:
-    #   analysis = db.query(AIAnalysis).first()
-    #   print(analysis.reconciliation_result.invoice_amount)  # accede al padre
+    #   La integridad referencial NO se pierde: la FK + índice + CASCADE
+    #   están declarados en la columna reconciliation_result_id.
     #
-    # Parámetros:
-    # - "ReconciliationResult": nombre de la clase relacionada (string para evitar
-    #   imports circulares; se resuelve en runtime).
-    # - back_populates="ai_analyses": nombre de la relación inversa en el modelo padre.
-    # - lazy="joined": carga eager (JOIN en la misma consulta) para evitar N+1.
-    reconciliation_result = relationship(
-        "ReconciliationResult",
-        back_populates="ai_analyses",
-        lazy="joined",
-    )
+    # --------------------------------------------------------------------------
+    # TODO (BE conciliación): reactivar al implementar app/models/reconciliation.py
+    # --------------------------------------------------------------------------
+    # Cuando exista la clase ReconciliationResult (con su relación inversa
+    # `ai_analyses = relationship("AIAnalysis", back_populates="reconciliation_result")`),
+    # descomentar este bloque:
+    #
+    # reconciliation_result = relationship(
+    #     "ReconciliationResult",
+    #     back_populates="ai_analyses",
+    #     lazy="joined",  # JOIN en la misma consulta para evitar N+1
+    # )
+    #
+    # Y registrar el import del módulo en app/models/__init__.py:
+    #   from app.models.reconciliation import ReconciliationResult, ...
+    # --------------------------------------------------------------------------
 
     # --------------------------------------------------------------------------
     # MÉTODO DE REPRESENTACIÓN (para debugging y logs)
