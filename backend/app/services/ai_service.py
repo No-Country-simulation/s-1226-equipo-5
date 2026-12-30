@@ -40,6 +40,15 @@
 #   - Este servicio es invocado por el endpoint POST /api/v1/ai/analyze.
 #   - También puede ser invocado por tareas en background (Celery/RQ) para
 #     análisis masivos de lotes de conciliación.
+#
+# Fix crítico (enums PostgreSQL):
+#   - Los enums nativos de PostgreSQL (prioritylevel, reconciliationstatus,
+#     matchtype) almacenan sus etiquetas en UPPER_SNAKE_CASE (ej: 'ALTA').
+#   - Gemini responde en minúsculas (ej: 'alta') porque el prompt lo pide así.
+#   - Esta discrepancia provoca:
+#       psycopg2.errors.InvalidTextRepresentation: invalid input value for enum
+#   - Solución: normalizador _normalize_enum_value() que actúa como puente
+#     entre Gemini (minúsculas) y PostgreSQL (MAYÚSCULAS) con fallback seguro.
 # =============================================================================
 
 # =============================================================================
@@ -58,8 +67,8 @@ import re
 # datetime: para marcar la hora exacta del análisis (UTC).
 from datetime import datetime
 
-# typing: para anotaciones de tipos (Tuple, Optional, Dict, Any).
-from typing import Any, Dict, Optional, Tuple
+# typing: para anotaciones de tipos (Tuple, Optional, Dict, Any, Set).
+from typing import Any, Dict, Optional, Set, Tuple
 
 # google.generativeai: SDK oficial de Google para invocar modelos Gemini.
 import google.generativeai as genai
@@ -360,6 +369,105 @@ def _validate_analysis_fields(parsed: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # =============================================================================
+# SECCIÓN 2.7: Normalizador de Enums PostgreSQL (UPPER_SNAKE_CASE)
+# =============================================================================
+# Propósito:
+#   Los enums nativos de PostgreSQL (prioritylevel, reconciliationstatus,
+#   matchtype, etc.) almacenan sus etiquetas en UPPER_SNAKE_CASE (ej: 'ALTA').
+#   Gemini, en cambio, responde en minúsculas (ej: 'alta') porque el prompt
+#   se lo pide así. Esta discrepancia provoca:
+#     psycopg2.errors.InvalidTextRepresentation: invalid input value for enum
+#
+#   Este normalizador hace de "puente" entre ambos mundos:
+#     1. Convierte el valor a MAYÚSCULAS y normaliza espacios/hífen a '_'.
+#     2. Aplica un mapa de sinónimos (inglés → español) por si Gemini
+#        responde en otro idioma (HIGH → ALTA).
+#     3. Si el valor no está en el conjunto permitido, degrada al valor por
+#        defecto (fallback) en lugar de romper la operación.
+#
+# Principio de diseño:
+#   Fail-safe: NUNCA lanza excepción. Siempre retorna un valor válido del
+#   enum, garantizando que save_ai_analysis persista y el endpoint responda 201.
+# =============================================================================
+def _normalize_enum_value(
+    raw_value: Optional[str],
+    allowed_values: Set[str],
+    default_value: str,
+) -> str:
+    """
+    Normaliza un valor libre (ej: respuesta de Gemini) al formato de un enum
+    de PostgreSQL (UPPER_SNAKE_CASE).
+
+    Parámetros:
+        raw_value: valor crudo devuelto por Gemini (puede ser None, minúsculas,
+            con espacios, en inglés, etc.).
+        allowed_values: conjunto de etiquetas válidas del enum (ej:
+            {'BAJA','MEDIA','ALTA','CRITICA'}).
+        default_value: valor por defecto si la normalización no produce una
+            etiqueta válida (debe pertenecer a allowed_values).
+
+    Retorna:
+        String con una etiqueta válida del enum.
+
+    Ejemplo:
+        _normalize_enum_value("alta", {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
+        → 'ALTA'
+        _normalize_enum_value("high", {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
+        → 'ALTA'
+        _normalize_enum_value(None, {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
+        → 'MEDIA'
+    """
+    # 1) Sin valor → fallback inmediato.
+    if not raw_value:
+        return default_value
+
+    # 2) Normalización básica: mayúsculas + espacios/hífen → guion bajo.
+    normalized = str(raw_value).strip().upper().replace(" ", "_").replace("-", "_")
+
+    # 3) Coincidencia directa con el enum.
+    if normalized in allowed_values:
+        return normalized
+
+    # 4) Mapa de sinónimos inglés → español (Gemini a veces responde en inglés).
+    synonyms = {
+        "HIGH": "ALTA",
+        "MEDIUM": "MEDIA",
+        "MID": "MEDIA",
+        "LOW": "BAJA",
+        "CRITICAL": "CRITICA",
+    }
+    if normalized in synonyms and synonyms[normalized] in allowed_values:
+        return synonyms[normalized]
+
+    # 5) Fallback seguro: nunca romper la operación por un enum inválido.
+    logger.warning(
+        f"[AI SERVICE] Valor de enum no reconocido: '{raw_value}'. "
+        f"Se aplica default '{default_value}'."
+    )
+    return default_value
+
+
+# =============================================================================
+# SECCIÓN 2.8: Catálogos de Enums PostgreSQL (fuente única de verdad)
+# =============================================================================
+# Estos sets deben coincidir EXACTAMENTE con los CREATE TYPE de la BD.
+# Si se añade un valor al enum en PostgreSQL, añadirlo aquí también.
+#
+# Verificación en BD:
+#   SELECT unnest(enum_range(NULL::prioritylevel)) AS priority_validas;
+#   → BAJA, MEDIA, ALTA, CRITICA
+# =============================================================================
+PRIORITY_LEVELS: Set[str] = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
+
+ANALYSIS_TYPES: Set[str] = {
+    "PARTIAL_PAYMENT", "OVERPAYMENT", "DUPLICATE",
+    "DATE_MISMATCH", "CURRENCY_MISMATCH", "FEE_COMMISSION",
+    "TAX_WITHHOLDING", "DATA_ENTRY_ERROR", "UNMATCHED",
+    "DISCREPANCY", "ANOMALY",
+}
+
+
+# =============================================================================
 # SECCIÓN 3: Invocación a la API de Gemini
 # =============================================================================
 def call_gemini(
@@ -488,7 +596,7 @@ def call_gemini(
 
 
 # =============================================================================
-# SECCIÓN 4: Persistencia del Análisis
+# SECCIÓN 4: Persistencia del Análisis (con normalización de enums)
 # =============================================================================
 def save_ai_analysis(
     db: Session,
@@ -498,10 +606,18 @@ def save_ai_analysis(
     """
     Persiste el análisis de IA en la tabla `ai_analyses` de PostgreSQL.
 
+    Cambios aplicados (fix enum prioritylevel):
+    - priority y analysis_type se normalizan a UPPER_SNAKE_CASE antes de
+      persistir, evitando psycopg2.errors.InvalidTextRepresentation.
+    - Se usa _normalize_enum_value() como puente Gemini(minúsculas) →
+      PostgreSQL(MAYÚSCULAS) con fallback seguro.
+
     Parámetros:
         db: sesión activa de SQLAlchemy (inyectada por el router).
         reconciliation_result_id: ID del resultado de conciliación asociado.
-        gemini_response: diccionario con la respuesta parseada de Gemini.
+        gemini_response: diccionario con la respuesta parseada de Gemini
+            (debe incluir las claves: analysis_type, priority, explanation,
+            recommendation, summary, _metadata).
 
     Retorna:
         Tupla (AIAnalysis, error):
@@ -516,11 +632,29 @@ def save_ai_analysis(
         # 1) Extraer metadatos del modelo (inyectados por call_gemini).
         metadata = gemini_response.get("_metadata", {})
 
-        # 2) Construir la instancia del modelo ORM.
+        # 2) NORMALIZAR enums al formato de PostgreSQL (MAYÚSCULAS).
+        #    Fix del error: invalid input value for enum prioritylevel: "alta"
+        #
+        #    El enum 'prioritylevel' en PostgreSQL almacena:
+        #      'BAJA', 'MEDIA', 'ALTA', 'CRITICA' (todos en mayúsculas).
+        #    Gemini responde "alta" (minúsculas) porque el prompt lo pide así.
+        #    El normalizador convierte "alta" → "ALTA" con fallback a "MEDIA".
+        priority_normalized = _normalize_enum_value(
+            gemini_response.get("priority"),
+            allowed_values=PRIORITY_LEVELS,
+            default_value="MEDIA",
+        )
+        analysis_type_normalized = _normalize_enum_value(
+            gemini_response.get("analysis_type"),
+            allowed_values=ANALYSIS_TYPES,
+            default_value="UNMATCHED",
+        )
+
+        # 3) Construir la instancia del modelo ORM con valores normalizados.
         analysis = AIAnalysis(
             reconciliation_result_id=reconciliation_result_id,
-            analysis_type=gemini_response.get("analysis_type", "unmatched"),
-            priority=gemini_response.get("priority", "media"),
+            analysis_type=analysis_type_normalized,   # ← normalizado a MAYÚSCULAS
+            priority=priority_normalized,             # ← normalizado a MAYÚSCULAS (ALTA)
             explanation=gemini_response.get("explanation", ""),
             recommendation=gemini_response.get("recommendation", ""),
             summary=gemini_response.get("summary", ""),
@@ -530,14 +664,16 @@ def save_ai_analysis(
             analyzed_at=datetime.utcnow(),
         )
 
-        # 3) Persistencia atómica: add → commit → refresh.
+        # 4) Persistencia atómica: add → commit → refresh.
         db.add(analysis)
         db.commit()
         db.refresh(analysis)
 
         logger.info(
             f"[AI SERVICE] Análisis guardado: id={analysis.id}, "
-            f"result_id={reconciliation_result_id}"
+            f"result_id={reconciliation_result_id}, "
+            f"priority={priority_normalized}, "
+            f"analysis_type={analysis_type_normalized}"
         )
         return analysis, None
 
