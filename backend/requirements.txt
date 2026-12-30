@@ -88,4 +88,4 @@ pandas==2.1.4
 # -# ------------------------------------------------------------------------------
 # google-generativeai: SDK oficial de Google para invocar modelos Gemini.
 # Permite análisis financiero de discrepancias vía API key.
-google-generativeai==0.8.3
+google-generativeai==0.8.5
