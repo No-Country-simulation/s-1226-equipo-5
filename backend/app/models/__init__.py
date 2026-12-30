@@ -19,6 +19,19 @@
 #   Si un modelo NO se importa aquí, `Base.metadata.create_all()` NO lo creará
 #   en la base de datos al iniciar la aplicación.
 #
+# ORDEN DE IMPORTACIÓN (CRÍTICO PARA RESOLVER FOREIGN KEYS):
+#   SQLAlchemy resuelve las ForeignKey declaradas como string (ej:
+#   ForeignKey("reconciliation_results.id")) consultando Base.metadata.
+#   Si el modelo referenciado NO ha sido importado aún, su tabla no está
+#   registrada en el metadata y SQLAlchemy lanza:
+#     "NoReferencedTableError: could not find table 'reconciliation_results'"
+#
+#   Orden correcto:
+#   1. Base (infraestructura ORM)
+#   2. Modelos de dominio sin dependencias entre sí (User, UploadFile, etc.)
+#   3. Modelos de conciliación (reconciliation_results, reconciliation_batches)
+#   4. Modelos que referencian a los anteriores (AIAnalysis → reconciliation_results)
+#
 # Contexto RBAC (RF-03):
 #   - `RoleType` es la fuente única de verdad para los roles del sistema.
 #   - Se almacena en PostgreSQL como VARCHAR con valores legibles:
@@ -35,6 +48,8 @@
 #   - Esto permite que `Base.metadata.create_all()` la cree automáticamente
 #     si no existe (mecanismo de respaldo del lifespan).
 #   - También permite que Alembic detecte cambios futuros en el modelo.
+#   - CRÍTICO: AIAnalysis tiene ForeignKey a reconciliation_results.id,
+#     por lo que los modelos de conciliación deben importarse PRIMERO.
 #
 # Contexto BE 2 (Conciliación Financiera):
 #   - Los modelos de conciliación (ReconciliationBatch, ReconciliationResult,
@@ -76,28 +91,19 @@ from app.models.revoked_token import RevokedToken
 # - FinancialRecord: Registro individual de transacción financiera extraída.
 from app.models.upload import Base, UploadFile, FinancialRecord
 
-# Módulo de Análisis de IA (BE 1 - Integración con Gemini):
-# - AIAnalysis: Persiste el análisis generado por Gemini sobre un resultado
-#   de conciliación. Incluye explicación, recomendación, prioridad, respuesta
-#   cruda del modelo (auditoría), modelo utilizado y tokens consumidos.
-#   Registrado aquí para que SQLAlchemy incluya la tabla `ai_analyses` en
-#   Base.metadata y permita su creación automática si no existe.
-from app.models.ai_analysis import AIAnalysis
-
-# -----------------------------------------------------------------------------
-# Módulo de Conciliación Financiera (BE 2)
-# -----------------------------------------------------------------------------
-# CRÍTICO: Estos imports son necesarios para que SQLAlchemy resuelva las
-# ForeignKey de AIAnalysis.reconciliation_result_id.
+# =============================================================================
+# CRÍTICO: Modelos de Conciliación Financiera (BE 2) - DEBEN IR ANTES que AIAnalysis
+# =============================================================================
+# Estos imports son OBLIGATORIOS antes de AIAnalysis porque:
+# - AIAnalysis tiene ForeignKey a ReconciliationResult.id
+# - SQLAlchemy necesita que reconciliation_results esté en Base.metadata
+#   ANTES de construir la FK de AIAnalysis
 #
-# Sin estos imports, al intentar persistir un AIAnalysis, SQLAlchemy lanza:
-#   "Foreign key associated with column 'ai_analyses.reconciliation_result_id'
-#    could not find table 'reconciliation_results'"
-#
-# Los modelos se definen en app/models/reconciliation.py y registran las tablas:
-#   - reconciliation_batches
-#   - reconciliation_results
-#   - reconciliation_details
+# Si se importan después, SQLAlchemy lanza:
+#   "NoReferencedTableError: Foreign key associated with column
+#    'ai_analyses.reconciliation_result_id' could not find table
+#    'reconciliation_results' with which to generate a foreign key"
+# =============================================================================
 from app.models.reconciliation import (
     ReconciliationBatch,
     ReconciliationResult,
@@ -105,6 +111,18 @@ from app.models.reconciliation import (
     ReconciliationStatus,
     MatchType,
 )
+
+# =============================================================================
+# Módulo de Análisis de IA (BE 1 - Integración con Gemini)
+# =============================================================================
+# IMPORTANTE: Se importa DESPUÉS de reconciliation para que la FK se resuelva.
+# - AIAnalysis: Persiste el análisis generado por Gemini sobre un resultado
+#   de conciliación. Incluye explicación, recomendación, prioridad, respuesta
+#   cruda del modelo (auditoría), modelo utilizado y tokens consumidos.
+# - reconciliation_result_id: ForeignKey a reconciliation_results.id
+#   (requiere que ReconciliationResult esté registrado en Base.metadata)
+# =============================================================================
+from app.models.ai_analysis import AIAnalysis
 
 # -----------------------------------------------------------------------------
 # Definición de la API Pública del Módulo
@@ -127,13 +145,13 @@ __all__ = [
     # --- Dominio: Ingesta y Transacciones Financieras ---
     "UploadFile", "FinancialRecord",
 
-    # --- Dominio: Análisis de IA (BE 1 - Integración con Gemini) ---
-    "AIAnalysis",
-
     # --- Dominio: Conciliación Financiera (BE 2) ---
     "ReconciliationBatch",
     "ReconciliationResult",
     "ReconciliationDetail",
     "ReconciliationStatus",
     "MatchType",
+
+    # --- Dominio: Análisis de IA (BE 1 - Integración con Gemini) ---
+    "AIAnalysis",
 ]
