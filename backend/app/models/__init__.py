@@ -35,6 +35,13 @@
 #   - Esto permite que `Base.metadata.create_all()` la cree automáticamente
 #     si no existe (mecanismo de respaldo del lifespan).
 #   - También permite que Alembic detecte cambios futuros en el modelo.
+#
+# Contexto BE 2 (Conciliación Financiera):
+#   - Los modelos de conciliación (ReconciliationBatch, ReconciliationResult,
+#     ReconciliationDetail) se registran aquí para resolver las ForeignKey
+#     de AIAnalysis.reconciliation_result_id.
+#   - Sin estos imports, SQLAlchemy lanza:
+#     "could not find table 'reconciliation_results'"
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -78,16 +85,26 @@ from app.models.upload import Base, UploadFile, FinancialRecord
 from app.models.ai_analysis import AIAnalysis
 
 # -----------------------------------------------------------------------------
-# Módulos Pendientes de Implementación (comentados intencionalmente)
+# Módulo de Conciliación Financiera (BE 2)
 # -----------------------------------------------------------------------------
-# Los siguientes dominios aún NO existen como archivos en app/models/.
-# Al crearlos, descomentar sus importaciones para registrarlos en metadata:
+# CRÍTICO: Estos imports son necesarios para que SQLAlchemy resuelva las
+# ForeignKey de AIAnalysis.reconciliation_result_id.
 #
-# from app.models.reconciliation import (
-#     ReconciliationBatch, ReconciliationResult, ReconciliationDetail,
-#     ReconciliationStatus, MatchType
-# )
-# from app.models.audit import AuditLog, HumanDecision, AuditAction
+# Sin estos imports, al intentar persistir un AIAnalysis, SQLAlchemy lanza:
+#   "Foreign key associated with column 'ai_analyses.reconciliation_result_id'
+#    could not find table 'reconciliation_results'"
+#
+# Los modelos se definen en app/models/reconciliation.py y registran las tablas:
+#   - reconciliation_batches
+#   - reconciliation_results
+#   - reconciliation_details
+from app.models.reconciliation import (
+    ReconciliationBatch,
+    ReconciliationResult,
+    ReconciliationDetail,
+    ReconciliationStatus,
+    MatchType,
+)
 
 # -----------------------------------------------------------------------------
 # Definición de la API Pública del Módulo
@@ -112,4 +129,11 @@ __all__ = [
 
     # --- Dominio: Análisis de IA (BE 1 - Integración con Gemini) ---
     "AIAnalysis",
+
+    # --- Dominio: Conciliación Financiera (BE 2) ---
+    "ReconciliationBatch",
+    "ReconciliationResult",
+    "ReconciliationDetail",
+    "ReconciliationStatus",
+    "MatchType",
 ]
