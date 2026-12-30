@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { activityPeriods, latestCases, localDate, periodDays, type ReportingPeriod } from "./activity-summary-data";
+import { activityPeriods, lastRecordDate, latestCases, localDate, periodDays, type ReportingPeriod } from "./activity-summary-data";
 import { exportReport } from "./financial-files";
 import { classification, currencies, type Batch, type Result } from "./reconciliation";
 import { useRegional } from "./regional";
@@ -37,7 +37,7 @@ export function OperationReports({ batches }: { batches: Batch[] }) {
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
   const cases = useMemo(() => latestCases(batches), [batches]);
-  const anchor = referenceDate || localDate(new Date(), timeZone);
+  const anchor = referenceDate || lastRecordDate(batches) || localDate(new Date(), timeZone);
   const days = periodDays(period, anchor);
   const firstDate = days[0];
   const lastDate = days.at(-1)!;
