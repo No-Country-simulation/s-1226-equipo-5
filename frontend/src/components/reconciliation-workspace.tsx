@@ -8,6 +8,7 @@ import { classification, currencies, demoOperations, demoPayments, financialColu
 import { summarize } from "./financial-files";
 import { SourceUpload, UploadIssues, sourceLabels, type UploadEntry } from "./source-upload";
 import { ActivitySummary } from "./activity-summary";
+import { matchesCase } from "./activity-summary-data";
 import { OperationReports } from "./operation-reports";
 import "./reconciliation.css";
 
@@ -54,13 +55,17 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
   const batch = batches.find(({ id }) => id === batchId) ?? batches[0];
   const result = batch?.results.find((item) => item.key === selected);
   const money = (amount: number, unit = currency) => new Intl.NumberFormat(locale, { style: "currency", currency: unit }).format(amount / 100);
-  const visible = batch?.results.filter((item) => {
-    const records = [item.payment, item.operation];
-    return (!filter || item.status === filter || classification(item) === filter) && records.some((record) => record &&
-      (!filterCurrency || record.currency === filterCurrency) && (!filterDate || record.date === filterDate) &&
-      (!filterCustomer || record.customer?.includes(filterCustomer.trim().toUpperCase())) &&
-      [record.id, record.reference, record.invoice].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase())));
-  }) ?? [];
+  const matching = batch?.results.filter((item) => matchesCase(item, {
+    currency: filterCurrency, date: filterDate, customer: filterCustomer, query: search,
+  })) ?? [];
+  const visible = matching.filter((item) => !filter || item.status === filter || classification(item) === filter);
+  const amount = (record?: RecordEntry) => record?.cents == null ? "—" : money(record.cents, record.currency);
+  function difference(item: Result) {
+    const { payment, operation } = item;
+    if (payment?.cents == null || operation?.cents == null) return "—";
+    if (!payment.currency || payment.currency !== operation.currency) return t("Monedas distintas");
+    return money(payment.cents - operation.cents, payment.currency);
+  }
   function persist(next: Batch[]) {
     localStorage.setItem(key, JSON.stringify(next));
     window.dispatchEvent(new Event(reconciliationChanged));
@@ -261,10 +266,10 @@ export function ReconciliationWorkspace({ organizationId, currency, reviewer, ca
       </section> : <section className="card management-card">
         <h2><T s="Resultados de conciliación" /></h2>
         <p>{batch.payments} · {batch.operations} · {batch.results.length} <T s="casos" /></p>
-        <div className="recon-stats">{statuses.map((status) => <button key={status} aria-pressed={filter === status} onClick={() => setFilter(filter === status ? "" : status)}><strong>{batch.results.filter((item) => item.status === status).length}</strong>{t(status)}</button>)}</div>
+        <div className="recon-stats">{statuses.map((status) => <button key={status} aria-pressed={filter === status} onClick={() => setFilter(filter === status ? "" : status)}><strong>{matching.filter((item) => item.status === status).length}</strong>{t(status)}</button>)}</div>
         {filters}
-        <div className="table-wrap"><table><thead><tr><th><T s="Pago" /></th><th><T s="Operación" /></th><th><T s="Estado" /></th><th><T s="Motivo del motor" /></th><th><T s="Detalle" /></th></tr></thead>
-          <tbody>{visible.map((item) => <tr key={item.key}><td>{item.payment?.id || "—"}</td><td>{item.operation?.id || "—"}</td><td>{t(classification(item))} · {t(item.status)}</td><td>{t(item.reason)}</td><td><button className="text-btn" onClick={() => { setSelected(item.key); setNotice(""); }}><T s="Abrir caso" /></button></td></tr>)}</tbody>
+        <div className="table-wrap"><table><thead><tr><th><T s="Pago" /></th><th><T s="Operación" /></th><th><T s="Importe recibido" /></th><th><T s="Importe esperado" /></th><th><T s="Diferencia" /></th><th><T s="Estado" /></th><th><T s="Motivo del motor" /></th><th><T s="Detalle" /></th></tr></thead>
+          <tbody>{visible.map((item) => <tr key={item.key}><td>{item.payment?.id || "—"}</td><td>{item.operation?.id || "—"}</td><td>{amount(item.payment)}</td><td>{amount(item.operation)}</td><td>{difference(item)}</td><td>{t(classification(item))} · {t(item.status)}</td><td>{t(item.reason)}</td><td><button className="text-btn" onClick={() => { setSelected(item.key); setNotice(""); }}><T s="Abrir caso" /></button></td></tr>)}</tbody>
         </table></div>
         {!visible.length && <p><T s="No hay casos para esos filtros." /></p>}
       </section>)}
@@ -278,9 +283,16 @@ function ReviewAnalysis({ result, repeated }: { result: Result; repeated: number
   const { t } = useRegional();
   const priority = ["Duplicada", "Rechazada", "Diferencia de importe", "Pago parcial"].includes(result.status) ? "Alta" : "Normal";
   return <section className="recon-box recon-analysis">
-    <h3>{t("Revisión asistida")}</h3>
-    <p>{t("Prioridad")}: {t(priority)} · {repeated} {t("casos")}</p>
-    <p>{t(result.reason)}</p>
+    <h3>{t("Análisis de discrepancia")}</h3>
     <p>{t("Análisis de Gemini pendiente de conexión con el backend.")}</p>
+    <dl className="settings-details">
+      <div><dt>{t("Explicación del motor local")}</dt><dd>{t(result.reason)}</dd></div>
+      <div><dt>{t("Patrón del lote")}</dt><dd>{repeated} {t("casos con el mismo estado")}</dd></div>
+      <div><dt>{t("Prioridad sugerida")}</dt><dd>{t(priority)}</dd></div>
+      <div><dt>{t("Acción sugerida")}</dt><dd>{t(result.status === "Duplicada"
+        ? "Comprueba si el identificador o la referencia se registró más de una vez."
+        : "Compara los registros originales y verifica factura, referencia, fecha e importe antes de decidir.")}</dd></div>
+    </dl>
+    <p>{t("Requiere revisión humana.")}</p>
   </section>;
 }
