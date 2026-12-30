@@ -6,6 +6,12 @@
 #   Instanciar la aplicación web principal, configurar middleware CORS,
 #   gestionar el ciclo de vida (lifespan) para inicialización/cierre de BD,
 #   y registrar los routers versionados de la API v1.
+#
+# Módulos registrados:
+#   - auth: Autenticación, login, logout, recuperación de contraseña.
+#   - users: CRUD de usuarios con control de acceso por roles (RBAC).
+#   - uploads: Carga y procesamiento de archivos financieros (Excel/CSV).
+#   - ai: Análisis inteligente de conciliación con Google Gemini (BE 1).
 # =============================================================================
 
 from contextlib import asynccontextmanager
@@ -20,16 +26,20 @@ from sqlalchemy import text
 from app.core.database import Base, SessionLocal, engine
 
 # Importación del paquete de modelos: garantiza que todos los modelos
-# (User, PasswordResetToken, UploadFile, FinancialRecord, etc.) queden
-# registrados en Base.metadata antes de ejecutar create_all().
+# (User, PasswordResetToken, UploadFile, FinancialRecord, AIAnalysis, etc.)
+# queden registrados en Base.metadata antes de ejecutar create_all().
 import app.models  # noqa: F401
 
 # Servicio de usuarios: contiene la lógica CRUD y el seed del admin.
 from app.services.user_service import seed_admin_user
 
 # Routers de la API v1 (cada uno ya define su propio prefix y tags).
+# - auth_router: Endpoints de autenticación (login, logout, registro).
+# - users_router: Endpoints de gestión de usuarios (CRUD, RBAC).
+# - ai_router: Endpoints de análisis de IA con Gemini (BE 1).
 from app.api.v1.routes_auth import router as auth_router
 from app.api.v1.routes_users import router as users_router
+from app.api.v1.routes_ai import router as ai_router
 
 
 # =============================================================================
@@ -42,7 +52,7 @@ async def lifespan(app: FastAPI):
 
     Startup:
         - Crea automáticamente las tablas definidas en los modelos SQLAlchemy
-          que aún no existan en la base de datos.
+          que aún no existan en la base de datos (incluye ai_analyses).
         - Ejecuta el seed del usuario Administrador financiero inicial
           (`seed_admin_user`), creándolo/actualizándolo a partir de las
           variables ADMIN_* del `.env`.
@@ -56,7 +66,8 @@ async def lifespan(app: FastAPI):
     # --- Startup ---
     try:
         # 1) Crea automáticamente todas las tablas definidas en los modelos
-        #    si aún no existen (incluye users, password_reset_tokens, etc.).
+        #    si aún no existen (incluye users, password_reset_tokens,
+        #    ai_analyses, etc.).
         #    Nota: create_all NO altera columnas existentes ni borra datos;
         #    solo crea tablas faltantes. Para cambios de columnas se usa Alembic.
         Base.metadata.create_all(bind=engine)
@@ -122,10 +133,16 @@ app.add_middleware(
 # =============================================================================
 # SECCIÓN 4: Registro de routers de la API v1
 # =============================================================================
-# Cada router ya incluye su prefijo (`/api/v1/auth`, `/api/v1/users`) y tags.
-# No se pasa `prefix` aquí para evitar rutas duplicadas.
+# Cada router ya incluye su prefijo (`/api/v1/auth`, `/api/v1/users`,
+# `/api/v1/ai`) y tags. No se pasa `prefix` aquí para evitar rutas duplicadas.
+#
+# Orden de registro:
+#   1. auth: Endpoints públicos de autenticación (login, registro).
+#   2. users: Endpoints protegidos de gestión de usuarios (RBAC).
+#   3. ai: Endpoints protegidos de análisis de IA con Gemini (BE 1).
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(ai_router)  # 🆕 Módulo de Análisis de IA (BE 1)
 
 
 # =============================================================================

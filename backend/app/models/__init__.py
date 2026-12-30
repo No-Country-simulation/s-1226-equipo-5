@@ -28,6 +28,13 @@
 #     (ROLE_ADMIN, ROLE_ANALYST) para usar en guards y routers.
 #   - Nunca definir un Enum paralelo; siempre usar este para evitar
 #     divergencia con la base de datos.
+#
+# Contexto BE 1 (Integración con Gemini):
+#   - `AIAnalysis` se registra aquí para que SQLAlchemy incluya la tabla
+#     `ai_analyses` en Base.metadata.
+#   - Esto permite que `Base.metadata.create_all()` la cree automáticamente
+#     si no existe (mecanismo de respaldo del lifespan).
+#   - También permite que Alembic detecte cambios futuros en el modelo.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -62,6 +69,14 @@ from app.models.revoked_token import RevokedToken
 # - FinancialRecord: Registro individual de transacción financiera extraída.
 from app.models.upload import Base, UploadFile, FinancialRecord
 
+# Módulo de Análisis de IA (BE 1 - Integración con Gemini):
+# - AIAnalysis: Persiste el análisis generado por Gemini sobre un resultado
+#   de conciliación. Incluye explicación, recomendación, prioridad, respuesta
+#   cruda del modelo (auditoría), modelo utilizado y tokens consumidos.
+#   Registrado aquí para que SQLAlchemy incluya la tabla `ai_analyses` en
+#   Base.metadata y permita su creación automática si no existe.
+from app.models.ai_analysis import AIAnalysis
+
 # -----------------------------------------------------------------------------
 # Módulos Pendientes de Implementación (comentados intencionalmente)
 # -----------------------------------------------------------------------------
@@ -72,7 +87,6 @@ from app.models.upload import Base, UploadFile, FinancialRecord
 #     ReconciliationBatch, ReconciliationResult, ReconciliationDetail,
 #     ReconciliationStatus, MatchType
 # )
-# from app.models.ai_analysis import AIAnalysis, PriorityLevel
 # from app.models.audit import AuditLog, HumanDecision, AuditAction
 
 # -----------------------------------------------------------------------------
@@ -95,4 +109,7 @@ __all__ = [
 
     # --- Dominio: Ingesta y Transacciones Financieras ---
     "UploadFile", "FinancialRecord",
+
+    # --- Dominio: Análisis de IA (BE 1 - Integración con Gemini) ---
+    "AIAnalysis",
 ]

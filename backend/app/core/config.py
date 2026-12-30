@@ -6,13 +6,13 @@
 #   Módulo único de configuración que gestiona las variables de entorno y
 #   expone una instancia global `settings` tipada y validada. Centraliza el
 #   acceso a credenciales de base de datos, parámetros JWT, configuración
-#   SMTP y datos del administrador inicial, evitando lecturas dispersas de
-#   os.environ a lo largo del código.
+#   SMTP, datos del administrador inicial e integración con IA, evitando 
+#   lecturas dispersas de os.environ a lo largo del código.
 #
 # Responsabilidades:
 #   1. Cargar variables de entorno desde el archivo .env en la raíz del proyecto.
-#   2. Validar tipos y valores de configuración (DB_*, SECRET_KEY, SMTP_*, ADMIN_*).
-#   3. Priorizar DATABASE_URL del .env (Docker) o construirla dinámicamente (local).
+#   2. Validar tipos y valores de configuración (DB_*, SECRET_KEY, SMTP_*, ADMIN_*, GEMINI_*).
+#   3. Priorizar DATABASE_URL del .env (Docker/Render) o construirla dinámicamente (local).
 #   4. Proveer una instancia singleton de Settings vía @lru_cache.
 #   5. Exponer la instancia global `settings` para importación directa.
 #
@@ -26,10 +26,10 @@
 #   Pydantic Settings v2 usa `extra="forbid"` POR DEFECTO, lo que provoca
 #   ValidationError si el .env contiene variables no declaradas como campos
 #   (ej: POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, DATABASE_URL, que
-#   pertenecen a docker-compose, no a la app). Se establece `extra="ignore"`
-#   para descartar esas variables sin romper la carga de las declaradas.
-#   La propiedad DATABASE_URL (@property) sigue leyendo de os.getenv, por lo
-#   que la URL de conexión continúa funcionando correctamente.
+#   pertenecen a docker-compose o al hosting, no a la app). Se establece 
+#   `extra="ignore"` para descartar esas variables sin romper la carga de 
+#   las declaradas. La propiedad DATABASE_URL (@property) sigue leyendo de 
+#   os.getenv, por lo que la URL de conexión continúa funcionando correctamente.
 # =============================================================================
 
 # =============================================================================
@@ -85,8 +85,8 @@ class Settings(BaseSettings):
     Lee variables desde el entorno y/o el archivo `.env` de la raíz,
     validando tipos y exponiendo valores por defecto para desarrollo local.
     Las credenciales sensibles (SECRET_KEY, DB_PASSWORD, SMTP_PASSWORD,
-    ADMIN_PASSWORD) NUNCA deben hardcodearse en el repositorio; se inyectan
-    vía `.env` o variables de entorno del contenedor/servidor.
+    ADMIN_PASSWORD, GEMINI_API_KEY) NUNCA deben hardcodearse en el repositorio; 
+    se inyectan vía `.env` o variables de entorno del contenedor/servidor.
 
     Campos declarados:
         Solo las variables listadas abajo son "conocidas" por Pydantic.
@@ -154,6 +154,27 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
     ADMIN_FULL_NAME: str = "Administrador Financiero"
+
+    # --------------------------------------------------------------------------
+    # Configuración de Google Gemini (BE 1 - Integración con IA)
+    # --------------------------------------------------------------------------
+    # Clave de API para autenticar con los servicios de Google AI.
+    # ⚠️ CRÍTICO: NUNCA hardcodear. Inyectar desde .env o variables de entorno del servidor (Render).
+    # Si está vacía, el servicio de IA devolverá errores controlados sin romper el flujo de conciliación.
+    GEMINI_API_KEY: str = ""
+
+    # Nombre del modelo de Gemini a utilizar para el análisis financiero.
+    # 'gemini-1.5-flash' es recomendado por su equilibrio entre velocidad, precisión y costo.
+    # Alternativa: 'gemini-1.5-pro' para análisis de mayor complejidad.
+    GEMINI_MODEL_NAME: str = "gemini-1.5-flash"
+
+    # Tiempo máximo de espera (timeout) en segundos para las peticiones a la API de Gemini.
+    # Previene que el backend se bloquee indefinidamente si la API de Google responde lentamente.
+    GEMINI_TIMEOUT_SECONDS: int = 30
+
+    # Interruptor global (feature flag) para habilitar o deshabilitar el análisis de IA.
+    # Útil para desactivar temporalmente la IA en entornos de prueba, mantenimiento o si se excede la cuota de la API.
+    AI_ANALYSIS_ENABLED: bool = True
 
     # --------------------------------------------------------------------------
     # Configuración interna de Pydantic Settings (model_config)

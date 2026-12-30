@@ -82,3 +82,10 @@ python-multipart
 # ------------------------------------------------------------------------------
 # pandas: lectura/transformación de archivos Excel/CSV para importación financiera.
 pandas==2.1.4
+
+# -# ------------------------------------------------------------------------------
+# 9) Integración con IA (Google Gemini) - BE 1
+# -# ------------------------------------------------------------------------------
+# google-generativeai: SDK oficial de Google para invocar modelos Gemini.
+# Permite análisis financiero de discrepancias vía API key.
+google-generativeai==0.8.3
