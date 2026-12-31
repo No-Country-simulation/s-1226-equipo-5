@@ -1,4 +1,4 @@
-import type { Batch, Result } from "./reconciliation";
+import { classification, type Batch, type Result } from "./reconciliation";
 
 export const activityPeriods = ["Día", "Semana", "Mes"] as const;
 export type ActivityPeriod = typeof activityPeriods[number];
@@ -40,23 +40,66 @@ export function latestCases(batches: Batch[]) {
   return cases;
 }
 
-export function classifyActivity(batches: Batch[], period: ActivityPeriod, anchor: string) {
-  const days = periodDays(period, anchor).map((date) => ({ date, total: 0 }));
+export type CaseFilters = { date?: string; currency?: string; status?: string; customer?: string; query?: string };
+
+export function lastRecordDate(batches: Batch[]) {
+  return batches.reduce((latest, batch) => batch.results.reduce((date, result) => {
+    const recorded = (result.payment ?? result.operation)?.date ?? "";
+    return recorded > date ? recorded : date;
+  }, latest), "");
+}
+
+export function matchesCase(result: Result, { date, currency, status, customer, query }: CaseFilters) {
+  if (status && result.status !== status && classification(result) !== status) return false;
+  return [result.payment, result.operation].some((record) => record &&
+    (!date || record.date === date) &&
+    (!currency || record.currency === currency) &&
+    (!customer?.trim() || record.customer?.includes(customer.trim().toUpperCase())) &&
+    (!query?.trim() || [record.id, record.reference, record.invoice].some((value) => value?.includes(query.trim().toUpperCase()))));
+}
+
+export function classifyActivity(batches: Batch[], period: ActivityPeriod, anchor: string, filters: CaseFilters = {}) {
+  const days = periodDays(period, anchor).map((date) => ({ date, total: 0, reconciled: 0 }));
   const byDate = new Map(days.map((day) => [day.date, day]));
   const breakdown = new Map<Result["status"], number>();
   const currencies = new Map<string, number>();
   const totals = { Casos: 0, "Pagos registrados": 0, "Pagos conciliados": 0, "Operaciones sin pago": 0 };
-  for (const { result } of latestCases(batches)) {
+  const cases = latestCases(batches).filter(({ result }) => {
+    const date = (result.payment ?? result.operation)?.date ?? "";
+    return byDate.has(date) && matchesCase(result, filters);
+  });
+  const processed = new Set<string>();
+  let discrepancies = 0, pending = 0, duplicates = 0, partials = 0;
+  for (const { batch, result } of cases) {
     const source = result.payment ?? result.operation;
-    const day = byDate.get(source?.date ?? "");
-    if (!day) continue;
+    const day = byDate.get(source?.date ?? "")!;
     day.total++;
     totals.Casos++;
     if (result.payment) totals["Pagos registrados"]++;
     else totals["Operaciones sin pago"]++;
-    if (result.payment && result.status === "Conciliada") totals["Pagos conciliados"]++;
+    if (result.payment && result.status === "Conciliada") {
+      totals["Pagos conciliados"]++;
+      day.reconciled++;
+    }
+    const category = classification(result);
+    if (category === "Discrepancia detectada") discrepancies++;
+    if (["Posible coincidencia", "Requiere revisión", "Pendiente de conciliación"].includes(category)) pending++;
+    if (result.status === "Duplicada") duplicates++;
+    if (result.status === "Pago parcial") partials++;
     breakdown.set(result.status, (breakdown.get(result.status) ?? 0) + 1);
-    if (source?.currency) currencies.set(source.currency, (currencies.get(source.currency) ?? 0) + 1);
+    for (const side of ["payment", "operation"] as const) {
+      const record = result[side];
+      if (!record) continue;
+      const key = `${batch.id}:${side}:${record.line}`;
+      if (processed.has(key)) continue;
+      processed.add(key);
+      if (record.currency && (!filters.currency || filters.currency === record.currency)) {
+        currencies.set(record.currency, (currencies.get(record.currency) ?? 0) + 1);
+      }
+    }
   }
-  return { days, totals, breakdown: [...breakdown], currencies: [...currencies] };
+  return { days, totals, breakdown: [...breakdown], currencies, cases, metrics: {
+    processed: processed.size, percentage: totals["Pagos registrados"] ? totals["Pagos conciliados"] / totals["Pagos registrados"] : 0,
+    discrepancies, pending, duplicates, partials,
+  } };
 }

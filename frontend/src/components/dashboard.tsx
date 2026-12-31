@@ -1,6 +1,6 @@
 "use client";
 
-import { T, RegionalControls, RegionalProvider, useRegional } from "./regional";
+import { T, RegionalControls, useRegional } from "./regional";
 import { FinancialLogo, HolidayHat } from "./financial-logo";
 import { LoginCarousel, LoginFooter } from "./login-extras";
 
@@ -11,7 +11,7 @@ import { ApiError } from "@/services/api-client";
 import { signIn } from "@/services/auth-service";
 import Image from "next/image";
 import "./management.css";
-import { authSnapshot, initialAuthSnapshot, subscribeAuth, login, logout, saveUser, type Identity, type ManagedUser } from "./demo-auth";
+import { saveUser, type Identity, type ManagedUser } from "./demo-auth";
 import { ReconciliationWorkspace, subscribeToReconciliation } from "./reconciliation-workspace";
 import { summarize } from "./financial-files";
 import { answerClara } from "./clara-answers";
@@ -73,18 +73,7 @@ const subscribe = (listener: () => void) => {
 };
 const initials = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 
-export function Dashboard({ preview = false }: { preview?: boolean }) {
-  const [entered, setEntered] = useState(false);
-  const snapshot = useSyncExternalStore(subscribeAuth, () => authSnapshot(preview), () => initialAuthSnapshot(preview));
-  const session = JSON.parse(snapshot) as { identity: Identity; users: ManagedUser[] } | null;
-  return <RegionalProvider>
-    {session && (!preview || entered)
-      ? <WorkspaceDashboard key={session.identity.email} identity={session.identity} users={session.users} preview={preview} onExit={preview ? () => setEntered(false) : logout} />
-      : <Login onEnterPreview={preview ? () => setEntered(true) : undefined} />}
-  </RegionalProvider>;
-}
-
-export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: () => void; backend?: boolean }) {
+export function Login({ logoutUnconfirmed = false }: { logoutUnconfirmed?: boolean }) {
   const router = useRouter();
   const { t } = useRegional();
   const [showPassword, setShowPassword] = useState(false);
@@ -94,18 +83,12 @@ export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: ()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    if (onEnterPreview) {
-      onEnterPreview();
-      return;
-    }
     const data = new FormData(event.currentTarget);
     setError("");
     setPending(true);
     try {
-      if (backend) {
-        await signIn({ email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? "") });
-        router.replace("/workspace");
-      } else if (!(await login(data))) setError("Correo o contraseña incorrectos.");
+      await signIn({ email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? "") });
+      router.replace("/workspace");
     } catch (problem) {
       if (problem instanceof ApiError && problem.status === 401) setError("Correo o contraseña incorrectos.");
       else if (problem instanceof ApiError && [400, 422].includes(problem.status ?? 0)) setError("Revisa el correo y la contraseña e inténtalo de nuevo.");
@@ -120,32 +103,30 @@ export function Login({ onEnterPreview, backend = false }: { onEnterPreview?: ()
       <header className="login-entry-header">
         <FinancialLogo compact />
         <RegionalControls clock />
-        <Link href={backend ? "/registro" : "/demo/registro"} className="login-register">{t("Crear cuenta")}</Link>
+        <Link href="/registro" className="login-register">{t("Crear cuenta")}</Link>
       </header>
       <main className="login-entry-grid">
-      <form className="card login-card" id="login-form" method="post" onSubmit={submit} noValidate={!!onEnterPreview}>
+      <form className="card login-card" id="login-form" method="post" onSubmit={submit}>
         <div className="login-heading">
           <FinancialLogo />
           <h1><T s="Iniciar sesión" /></h1>
         </div>
         <div className="login-fields">
-          <label><T s="Correo electrónico" /><input name="email" type="email" autoComplete="username" placeholder="nombre@empresa.com" required={!onEnterPreview} /></label>
+          <label><T s="Correo electrónico" /><input name="email" type="email" autoComplete="username" placeholder="nombre@empresa.com" required /></label>
           <div className="password-field">
             <label htmlFor="login-password"><T s="Contraseña" /></label>
             <div className="password-control">
-              <input id="login-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required={!onEnterPreview} />
+              <input id="login-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
               <button type="button" aria-label={t(showPassword ? "Ocultar contraseña" : "Mostrar contraseña")} aria-controls="login-password" onClick={() => setShowPassword(!showPassword)}>
                 {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
               </button>
             </div>
           </div>
-          {!backend && <label className="remember-choice"><input type="checkbox" name="remember" /><T s="Recordarme en este dispositivo" /></label>}
         </div>
         {error && <p className="login-error" role="alert">{t(error)}</p>}
-        <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : onEnterPreview ? "Iniciar sesión" : "Ingresar")}</button>
-        <div className="login-links"><Link href={backend ? "/recuperar" : "/demo/recuperar"}><T s="Olvidé mi contraseña" /></Link>
-          {backend && <Link href="/demo"><T s="Abrir demo" /></Link>}
-        </div>
+        {logoutUnconfirmed && <p role="status">Cerraste sesión en este navegador. FastAPI no confirmó la revocación del token.</p>}
+        <button className="primary" disabled={pending}>{t(pending ? "Ingresando…" : "Ingresar")}</button>
+        <div className="login-links"><Link href="/recuperar"><T s="Olvidé mi contraseña" /></Link></div>
       </form>
       <LoginCarousel />
       </main>
@@ -174,7 +155,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
   const recordsOrganization = accountScope ? { ...organization, id: `${accountScope}:${organization.id}` } : organization;
   const reconciliationData = useSyncExternalStore(subscribeToReconciliation, () => localStorage.getItem(reconciliationKey(recordsOrganization.id)) ?? "[]", () => "[]");
   const pendingCases = summarize((JSON.parse(reconciliationData) as Batch[])[0]?.results ?? []).pending;
-  const displayName = !accountScope && identity.email === "admin@nexo.demo" ? workspace.profile.name : identity.name;
+  const displayName = preview ? t("Invitado") : identity.name;
   const firstName = displayName.split(/\s+/)[0];
 
   const go = (item: View) => { setView(item); setSidebar(false); };
@@ -218,7 +199,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
         </nav>
         <div className="sidebar-bottom">
           <button className="health connections-link" onClick={() => go("Conexiones")}><span><i /><T s="Fuentes de conciliación" /></span><small><T s="Ver estado de las 3 fuentes de demo" /></small></button>
-          <div className="profile"><div className="avatar">{initials(displayName)}</div><div><span>{displayName}</span><small>{t(isAdmin ? "Administrador financiero" : "Analista de operaciones")}</small></div></div>
+          <div className="profile"><div className="avatar">{initials(displayName)}</div><div><span>{displayName}</span><small>{preview ? t("Demo") : identity.email}</small><small>{t(isAdmin ? "Administrador financiero" : "Analista de operaciones")}</small></div></div>
           <button type="button" className="logout-button" onClick={onExit}><T s="Cerrar sesión" /></button>
         </div>
       </aside>
@@ -249,7 +230,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
         </div>}
         {view === "Comercios" ? <Merchants /> :
           view === "Equipo" ? accountScope
-            ? <div className="page"><h1>Equipo</h1><p>La gestión de usuarios está pendiente de conectar al contrato de datos públicos del backend.</p></div>
+            ? <div className="page"><h1>Equipo</h1><p>La integración de la gestión de usuarios está pendiente.</p></div>
             : isAdmin ? <Team users={users} preview={preview} /> : <div className="page"><h1>Equipo</h1><p>Solicita al administrador financiero los cambios de acceso.</p></div> :
           view === "Conexiones" ? <Connections /> :
           view === "Configuración" ? isAdmin && <WorkspaceSettings workspace={workspace} organization={organization} saveWorkspace={saveWorkspace} /> :
@@ -257,6 +238,7 @@ export function WorkspaceDashboard({ identity, users, preview, onExit, accountSc
             key={`${organization.id}:${view}`}
             organizationId={recordsOrganization.id} currency={organization.currency} reviewer={identity.email}
             canDecide={isAdmin}
+            authenticated={Boolean(accountScope)}
             initialView={view === "Resumen" ? "Indicadores" : view === "Reportes" ? "Reportes" : view === "Cargas y resultados" ? "Carga" : "Resultados"}
           />}
       </main>

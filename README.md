@@ -1,65 +1,53 @@
-# 🤖 AI Financial Agent — BE 1: Integración con Google Gemini
+# 🔐 RF-03: Control de Acceso por Roles (RBAC)
 
-Módulo backend que usa inteligencia artificial para analizar los casos de conciliación que las reglas automáticas no pueden resolver.
+La [guía del frontend](frontend/README.md) cubre la instalación, las pantallas, los contratos de API y las pruebas de aceptación de la aplicación web.
 
-> 💡 **En palabras sencillas:** una empresa compara sus facturas con los pagos del banco. Cuando algo no cuadra, se le pide a Gemini que explique qué pasó, qué tan urgente es y qué hacer.
+Backend **AI Financial Agent** · Python + FastAPI · PostgreSQL
 
-## 📑 Índice
+## 📑 Contenido
 
-1. [El problema](#1-el-problema)
-2. [Alcance](#2-alcance)
-3. [Tecnologías](#3-tecnologías)
-4. [Arquitectura y flujo](#4-arquitectura-y-flujo)
-5. [Estructura de archivos](#5-estructura-de-archivos)
-6. [Instalación](#6-instalación)
-7. [Variables de entorno](#7-variables-de-entorno)
-8. [Modelo de datos](#8-modelo-de-datos)
-9. [Capas del módulo](#9-capas-del-módulo)
-10. [API REST](#10-api-rest)
-11. [Convenciones técnicas](#11-convenciones-técnicas)
-12. [Despliegue en Render](#12-despliegue-en-render)
-13. [Pruebas](#13-pruebas)
-14. [Seguridad y costos](#14-seguridad-y-costos)
-15. [Estado y pendientes](#15-estado-y-pendientes)
+1. [Descripción](#1-descripción)
+2. [Requisitos cubiertos](#2-requisitos-cubiertos)
+3. [Stack tecnológico](#3-stack-tecnológico)
+4. [Estructura de módulos](#4-estructura-de-módulos)
+5. [Flujo de autorización](#5-flujo-de-autorización)
+6. [Guards y dependencias](#6-guards-y-dependencias)
+7. [Endpoints protegidos](#7-endpoints-protegidos)
+8. [Códigos HTTP](#8-códigos-http)
+9. [Seguridad implementada](#9-seguridad-implementada)
+10. [Pruebas de aceptación](#10-pruebas-de-aceptación)
+11. [Despliegue y base de datos](#11-despliegue-y-base-de-datos)
 
 ---
 
-## 1. El problema
+## 1. Descripción
 
-Los datos llegan dispersos: un Excel con facturas y un extracto bancario con pagos, con diferencias de fechas, montos, referencias y monedas.
+Implementación del requisito funcional **RF-03 (control de acceso basado en roles)**. El sistema distingue dos perfiles oficiales, **Administrador financiero** y **Analista de operaciones**, y aplica el principio de menor privilegio.
 
-| Factura | Pago | Monto | Resultado |
-|---|---|---|---|
-| FACT-0059 | PAG-00079 | 122,818.64 MXN vs. 122,818.64 MXN | ✅ Conciliado |
-| FACT-0068 | PAG-00088 | 245,236.93 MXN vs. 245,236.93 COP | ❌ Diferencia de moneda |
+> 💡 **En palabras simples:** es como el carné de un edificio. Todos los empleados entran, pero solo algunos abren la oficina de administración.
 
-| Solo con reglas | Con IA |
-|---|---|
-| Detecta coincidencias exactas | Interpreta casos ambiguos |
-| Todo se revisa a mano | Prioriza los casos críticos |
-| No explica el porqué | Da una explicación legible |
+---
 
-💡 **Explicación:** en el segundo ejemplo el número es igual, pero no es la misma plata. La IA ayuda a detectar y explicar ese tipo de casos.
+## 2. Requisitos cubiertos
 
-## 2. Alcance
+| ✅ | Requisito | En palabras simples |
+|---|---|---|
+| ✅ | Definir los dos perfiles oficiales | Solo existen dos tipos de usuario |
+| ✅ | Permitir o restringir rutas según el rol | Cada quien entra solo donde le corresponde |
+| ✅ | Proteger la gestión de usuarios (con RF-04) | Solo el administrador maneja cuentas |
+| ✅ | Dependencias reutilizables | El "candado" se escribe una vez y se usa en muchas rutas |
+| ✅ | HTTP 401 sin autenticación válida | "No sé quién eres" |
+| ✅ | HTTP 403 sin permiso | "Sé quién eres, pero no puedes pasar" |
+| ✅ | No filtrar información en errores | Los errores no dan pistas a un atacante |
+| ✅ | Revalidar el rol en PostgreSQL | Un cambio de rol aplica de inmediato |
+| ✅ | Validar roles contra el catálogo oficial | Un rol inventado se rechaza (422) |
+| ✅ | Documentar el acceso en Swagger/OpenAPI | Cualquiera puede ver qué rol pide cada ruta |
 
-**Incluido**
+---
 
-- Modelo ORM, esquemas Pydantic, servicio de IA y router REST.
-- Persistencia de cada análisis en PostgreSQL.
-- Endpoints protegidos con JWT.
-- Interruptor para apagar la IA sin cambiar código.
+## 3. Stack tecnológico
 
-**Fuera del alcance**
-
-- Motor de conciliación automático (BE 2).
-- Análisis en segundo plano (Celery/RQ): el endpoint es síncrono.
-
-💡 **Explicación:** BE 1 conecta la IA. Decidir automáticamente qué casos enviarle corresponde a otra tarea.
-
-## 3. Tecnologías
-
-| Componente | Versión | Para qué sirve |
+| Componente | Tecnología | ¿Para qué sirve? |
 |---|---|---|
 | Python | 3.11 | Lenguaje base |
 | FastAPI | 0.104.1 | Crear la API |

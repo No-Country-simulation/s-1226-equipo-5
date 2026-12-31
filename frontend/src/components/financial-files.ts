@@ -1,13 +1,15 @@
-import { classification, parseFinancialRows, parseRecords, type Batch, type Result } from "./reconciliation";
+import { classification, parseFinancialRows, parseRecords, type Batch, type FinancialSource, type Result } from "./reconciliation";
 
-export async function readFinancialFile(file: File) {
+/** Lee CSV o solicita la hoja de Excel antes de validar los registros de la fuente. */
+export async function readFinancialFile(file: File, source: FinancialSource, sheetName?: string) {
   if (file.size > 2_000_000) throw new Error("El archivo excede el límite de 2 MB.");
-  if (/\.csv$/i.test(file.name)) return parseRecords(await file.text(), true);
+  if (/\.csv$/i.test(file.name)) return { records: parseRecords(await file.text(), true, source) };
   if (!/\.xlsx$/i.test(file.name)) throw new Error("Selecciona un archivo CSV o Excel (.xlsx).");
   const { Workbook } = await import("exceljs");
   const workbook = new Workbook();
   await workbook.xlsx.load(await file.arrayBuffer());
-  const sheet = workbook.worksheets[0];
+  if (!sheetName && workbook.worksheets.length > 1) return { sheets: workbook.worksheets.map(({ name }) => name) };
+  const sheet = sheetName ? workbook.getWorksheet(sheetName) : workbook.worksheets[0];
   if (!sheet) throw new Error("El archivo Excel no contiene hojas.");
   if (sheet.rowCount > 2001 || sheet.columnCount > 100) throw new Error("La primera hoja admite hasta 2.000 registros y 100 columnas.");
   const rows = Array.from({ length: sheet.rowCount }, (_, index) => {
@@ -17,7 +19,7 @@ export async function readFinancialFile(file: File) {
       return cell.value instanceof Date ? cell.value.toISOString().slice(0, 10) : cell.text;
     });
   });
-  return parseFinancialRows(rows);
+  return { records: parseFinancialRows(rows, true, source), sheetName: sheet.name };
 }
 
 export function summarize(results: Result[]) {
