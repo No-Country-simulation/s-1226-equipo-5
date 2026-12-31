@@ -11,7 +11,8 @@
 #   1. Construir el prompt estructurado a partir de los datos de conciliación.
 #   2. Invocar la API de Gemini con manejo robusto de errores y timeouts.
 #   3. Parsear la respuesta del modelo a un esquema JSON válido (con fallback).
-#   4. Persistir el análisis en la tabla `ai_analyses` de PostgreSQL.
+#   4. Normalizar la respuesta cruda a dict antes de persistir (Fix 1 - review).
+#   5. Persistir el análisis en la tabla `ai_analyses` de PostgreSQL.
 #
 # Convención de retorno:
 #   Las funciones públicas devuelven una tupla (resultado, error):
@@ -36,6 +37,15 @@
 #   CAPA 3 - Degradación: reintentos + valores por defecto para campos
 #            faltantes, garantizando que el endpoint SIEMPRE responde 201.
 #
+# Optimización de concurrencia (FIX PERFORMANCE):
+#   - La llamada a Gemini es síncrona y bloqueante. Al invocarla dentro de un
+#     endpoint async de FastAPI, se bloquea el event loop y todas las demás
+#     peticiones (incluido /health) quedan congeladas, provocando que Render
+#     marque el contenedor como unhealthy y lo reinicie.
+#   - Solución: ejecutar la llamada síncrona en un hilo de trabajo mediante
+#     asyncio.to_thread(...). Así el event loop sigue libre y el servicio
+#     responde a health checks y otras peticiones mientras Gemini procesa.
+#
 # Contexto BE 1 (Integración con Gemini):
 #   - Este servicio es invocado por el endpoint POST /api/v1/ai/analyze.
 #   - También puede ser invocado por tareas en background (Celery/RQ) para
@@ -49,12 +59,29 @@
 #       psycopg2.errors.InvalidTextRepresentation: invalid input value for enum
 #   - Solución: normalizador _normalize_enum_value() que actúa como puente
 #     entre Gemini (minúsculas) y PostgreSQL (MAYÚSCULAS) con fallback seguro.
+#
+# Fixes del review PR (BE 1):
+#   - Fix 1 (raw JSON dict): raw_gemini_response se normaliza a dict antes
+#     de persistir, manteniendo coherencia con Column(JSON) del modelo ORM
+#     y el schema AIAnalysisReadFull. Sin este fix, PostgreSQL almacena un
+#     string escapado ("\"{\\\"x\\\":1}\"") y la auditoría queda corrupta.
+#   - Fix 2 (timeout aplicado): GEMINI_TIMEOUT_SECONDS (definida en config)
+#     ahora se pasa a generate_content() vía request_options. Sin este fix,
+#     una llamada colgada saturaba los workers de Uvicorn en Render.
+#   - Fix 3 (performance): llamada a Gemini ejecutada con asyncio.to_thread
+#     para no bloquear el event loop de FastAPI.
 # =============================================================================
 
 # =============================================================================
 # IMPORTS: dependencias externas y estándar
 # =============================================================================
+# asyncio: para ejecutar la llamada síncrona y bloqueante a Gemini en un
+# hilo de trabajo y liberar el event loop de FastAPI (Fix 3 - performance).
+import asyncio
+
 # json: para serializar/deserializar la respuesta de Gemini.
+# Se usa en el parser robusto Y en la normalización de raw_gemini_response
+# (Fix 1 - review PR).
 import json
 
 # logging: para registrar eventos, errores y métricas en los logs de la app.
@@ -76,7 +103,7 @@ import google.generativeai as genai
 # Session: tipo de sesión de SQLAlchemy para interactuar con la BD.
 from sqlalchemy.orm import Session
 
-# settings: instancia global de configuración (API key, modelo, etc.).
+# settings: instancia global de configuración (API key, modelo, timeout, etc.).
 from app.core.config import settings
 
 # AIAnalysis: modelo ORM para persistir el análisis en la tabla `ai_analyses`.
@@ -207,42 +234,6 @@ REGLAS CRÍTICAS:
 # =============================================================================
 # SECCIÓN 2.5: Parser Robusto con Fallback (PASO 3)
 # =============================================================================
-# Esta sección implementa la CAPA 2 de la estrategia de resiliencia.
-#
-# ¿Por qué es necesario?
-#   Los LLMs (incluido Gemini) a veces devuelven respuestas que NO son JSON
-#   válido a pesar de las instrucciones y de response_mime_type. Los fallos
-#   más comunes observados en producción son:
-#
-#   a) JSON envuelto en bloques de markdown:
-#        ```json
-#        { "analysis_type": "partial_payment", ... }
-#        ```
-#      (El modelo ignora "sin markdown" y añade fences.)
-#
-#   b) JSON truncado por max_output_tokens:
-#        { "analysis_type": "partial_payment", "explanation": "Se identificó
-#      (Falta el cierre de llave y los campos restantes.)
-#
-#   c) JSON con preámbulos/postámbulos conversacionales:
-#        "Aquí está el análisis: { ... } Espero que sea útil."
-#      (El modelo añade texto humano alrededor del JSON.)
-#
-#   d) JSON con llaves desbalanceadas:
-#        { "a": { "b": 1 }
-#      (Falta una llave de cierre.)
-#
-# Estrategia de resolución (ordenada por costo/probabilidad):
-#   Estrategia 1 → parse directo (caso ideal, ~90% de los casos).
-#   Estrategia 2 → extraer de fences markdown (falla común en modelos chat).
-#   Estrategia 3 → regex greedy para el primer {...} (elimina ruido).
-#   Estrategia 4 → reparación estructural (balancear llaves faltantes).
-#   Fallback final → error controlado que el caller traduce a 503.
-#
-# Principio de diseño:
-#   El parser NUNCA lanza excepciones al caller. Siempre retorna una tupla
-#   (dict | None, error | None), siguiendo la convención del módulo.
-# =============================================================================
 def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Parsea la respuesta cruda de Gemini con múltiples estrategias de fallback.
@@ -259,10 +250,6 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
         Tupla (dict_parseado, error):
         - Éxito: (dict con los campos del análisis, None)
         - Fallo: (None, mensaje de error descriptivo con muestra del texto)
-
-    Complejidad:
-        O(n) en el peor caso (4 pasadas de regex sobre el texto), donde n es
-        la longitud de la respuesta. Despreciable frente a la latencia de red.
     """
     # ------------------------------------------------------------------
     # Estrategia 1: Parse directo (caso ideal).
@@ -309,10 +296,6 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # Caso típico: respuesta truncada por max_output_tokens, donde falta(n)
     # la(s) llave(s) de cierre. Se cuentan llaves abiertas vs cerradas y se
     # completan las faltantes al final del string.
-    #
-    # Nota: esta reparación es heurística. Si el truncamiento cortó a mitad
-    # de una cadena (ej: "explanation": "texto sin cerrar), el parseo aún
-    # fallará y caerá al fallback final. Es un trade-off aceptable.
     try:
         fixed = raw_text.strip()
         # Contar llaves abiertas y cerradas para detectar desbalance.
@@ -331,6 +314,50 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # Se retorna error con una muestra del texto (200 chars) para que el
     # equipo pueda diagnosticar el patrón de fallo desde los logs.
     return None, f"Respuesta de Gemini no es JSON válido: {raw_text[:200]}"
+
+
+# =============================================================================
+# SECCIÓN 2.5.1: Normalización de raw_gemini_response a dict (FIX 1 - review)
+# =============================================================================
+def _normalize_raw_response(raw: Any) -> Optional[Dict[str, Any]]:
+    """
+    Normaliza la respuesta cruda de Gemini a dict antes de persistir.
+
+    Garantiza que la columna JSON (ai_analyses.raw_gemini_response) reciba
+    SIEMPRE un dict, nunca un string. Esto mantiene coherencia con:
+    - El modelo ORM: Column(JSON) → espera dict/list/escalar JSON.
+    - El schema AIAnalysisReadFull: tipado como Dict[str, Any].
+    - La auditoría forense: jsonb_typeof() en PostgreSQL retorna 'object'.
+
+    Parámetros:
+        raw: valor crudo devuelto por Gemini (dict, str, None u otro).
+
+    Retorna:
+        Dict[str, Any] o None. Nunca un string suelto.
+    """
+    # Caso 1: sin respuesta → no hay nada que normalizar.
+    if raw is None:
+        return None
+
+    # Caso 2: ya es dict → se persiste directo (caso ideal con mime_type JSON).
+    if isinstance(raw, dict):
+        return raw
+
+    # Caso 3: string → intentar parsear; si falla, envolver como texto auditable.
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, ValueError) as exc:
+            # No es JSON válido: envolver para no perder la respuesta cruda.
+            logger.warning(
+                "[AI SERVICE] raw_response no es JSON válido; se envuelve "
+                "como texto auditable. Error: %s",
+                exc,
+            )
+            return {"raw_text": raw}
+
+    # Caso 4: cualquier otro tipo (list, int, objeto) → serializar a texto.
+    return {"raw_text": str(raw)}
 
 
 # =============================================================================
@@ -371,24 +398,6 @@ def _validate_analysis_fields(parsed: Dict[str, Any]) -> Dict[str, Any]:
 # =============================================================================
 # SECCIÓN 2.7: Normalizador de Enums PostgreSQL (UPPER_SNAKE_CASE)
 # =============================================================================
-# Propósito:
-#   Los enums nativos de PostgreSQL (prioritylevel, reconciliationstatus,
-#   matchtype, etc.) almacenan sus etiquetas en UPPER_SNAKE_CASE (ej: 'ALTA').
-#   Gemini, en cambio, responde en minúsculas (ej: 'alta') porque el prompt
-#   se lo pide así. Esta discrepancia provoca:
-#     psycopg2.errors.InvalidTextRepresentation: invalid input value for enum
-#
-#   Este normalizador hace de "puente" entre ambos mundos:
-#     1. Convierte el valor a MAYÚSCULAS y normaliza espacios/hífen a '_'.
-#     2. Aplica un mapa de sinónimos (inglés → español) por si Gemini
-#        responde en otro idioma (HIGH → ALTA).
-#     3. Si el valor no está en el conjunto permitido, degrada al valor por
-#        defecto (fallback) en lugar de romper la operación.
-#
-# Principio de diseño:
-#   Fail-safe: NUNCA lanza excepción. Siempre retorna un valor válido del
-#   enum, garantizando que save_ai_analysis persista y el endpoint responda 201.
-# =============================================================================
 def _normalize_enum_value(
     raw_value: Optional[str],
     allowed_values: Set[str],
@@ -399,23 +408,13 @@ def _normalize_enum_value(
     de PostgreSQL (UPPER_SNAKE_CASE).
 
     Parámetros:
-        raw_value: valor crudo devuelto por Gemini (puede ser None, minúsculas,
-            con espacios, en inglés, etc.).
-        allowed_values: conjunto de etiquetas válidas del enum (ej:
-            {'BAJA','MEDIA','ALTA','CRITICA'}).
+        raw_value: valor crudo devuelto por Gemini.
+        allowed_values: conjunto de etiquetas válidas del enum.
         default_value: valor por defecto si la normalización no produce una
-            etiqueta válida (debe pertenecer a allowed_values).
+            etiqueta válida.
 
     Retorna:
         String con una etiqueta válida del enum.
-
-    Ejemplo:
-        _normalize_enum_value("alta", {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
-        → 'ALTA'
-        _normalize_enum_value("high", {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
-        → 'ALTA'
-        _normalize_enum_value(None, {"BAJA","MEDIA","ALTA","CRITICA"}, "MEDIA")
-        → 'MEDIA'
     """
     # 1) Sin valor → fallback inmediato.
     if not raw_value:
@@ -428,7 +427,7 @@ def _normalize_enum_value(
     if normalized in allowed_values:
         return normalized
 
-    # 4) Mapa de sinónimos inglés → español (Gemini a veces responde en inglés).
+    # 4) Mapa de sinónimos inglés → español.
     synonyms = {
         "HIGH": "ALTA",
         "MEDIUM": "MEDIA",
@@ -439,7 +438,7 @@ def _normalize_enum_value(
     if normalized in synonyms and synonyms[normalized] in allowed_values:
         return synonyms[normalized]
 
-    # 5) Fallback seguro: nunca romper la operación por un enum inválido.
+    # 5) Fallback seguro.
     logger.warning(
         f"[AI SERVICE] Valor de enum no reconocido: '{raw_value}'. "
         f"Se aplica default '{default_value}'."
@@ -449,13 +448,6 @@ def _normalize_enum_value(
 
 # =============================================================================
 # SECCIÓN 2.8: Catálogos de Enums PostgreSQL (fuente única de verdad)
-# =============================================================================
-# Estos sets deben coincidir EXACTAMENTE con los CREATE TYPE de la BD.
-# Si se añade un valor al enum en PostgreSQL, añadirlo aquí también.
-#
-# Verificación en BD:
-#   SELECT unnest(enum_range(NULL::prioritylevel)) AS priority_validas;
-#   → BAJA, MEDIA, ALTA, CRITICA
 # =============================================================================
 PRIORITY_LEVELS: Set[str] = {"BAJA", "MEDIA", "ALTA", "CRITICA"}
 
@@ -468,52 +460,50 @@ ANALYSIS_TYPES: Set[str] = {
 
 
 # =============================================================================
-# SECCIÓN 3: Invocación a la API de Gemini
+# SECCIÓN 3: Invocación a la API de Gemini (ASYNC + to_thread)
 # =============================================================================
-def call_gemini(
+async def call_gemini(
     prompt: str,
     model_name: Optional[str] = None,
     max_retries: int = 2,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
-    Invoca la API de Gemini con el prompt proporcionado.
+    Invoca la API de Gemini de forma ASÍNCRONA sin bloquear el event loop.
+
+    La llamada subyacente `model.generate_content(...)` es síncrona y
+    bloqueante. Para no congelar el event loop de FastAPI, se ejecuta en un
+    hilo de trabajo mediante `asyncio.to_thread(...)`. De esta forma, otras
+    peticiones (incluido /health de Render) siguen respondiendo mientras
+    Gemini procesa la solicitud.
 
     Parámetros:
-        prompt: texto del prompt estructurado (generado por build_analysis_prompt).
-        model_name: identificador del modelo (por defecto, el configurado
-            en settings.GEMINI_MODEL_NAME). Permite override para pruebas.
+        prompt: texto del prompt estructurado.
+        model_name: identificador del modelo (por defecto settings.GEMINI_MODEL_NAME).
         max_retries: número máximo de intentos si la respuesta no es JSON válido.
 
     Retorna:
         Tupla (respuesta_dict, error):
         - Éxito: (dict con la respuesta parseada y enriquecida, None)
         - Fallo: (None, str con el mensaje de error)
-
-    Manejo de errores:
-        - API key no configurada → error descriptivo.
-        - Timeout de red → error con detalle.
-        - Respuesta no parseable → reintenta hasta max_retries veces.
-        - Cualquier excepción inesperada → error genérico logged.
     """
     # 1) Validar que la API key esté configurada.
     if not settings.GEMINI_API_KEY:
         return None, "GEMINI_API_KEY no configurada en variables de entorno."
 
-    # 2) Seleccionar el modelo (permite override por llamada para pruebas).
+    # 2) Seleccionar el modelo.
     model_id = model_name or settings.GEMINI_MODEL_NAME
 
-    # 3) Loop de reintentos (CAPA 3 de resiliencia).
-    #    Si Gemini devuelve JSON malformado, se reintenta la llamada completa.
-    #    En la práctica, el segundo intento suele devolver JSON válido.
+    # 3) Timeout configurado (Fix 2 - review PR).
+    timeout_seconds = getattr(settings, "GEMINI_TIMEOUT_SECONDS", 30) or 30
+    request_options = {"timeout": timeout_seconds}
+
+    # 4) Loop de reintentos.
     for attempt in range(1, max_retries + 1):
         try:
-            # 3.1) Instanciar el modelo generativo.
+            # 4.1) Instanciar el modelo generativo.
             model = genai.GenerativeModel(model_id)
 
-            # 3.2) Configuración de generación (CAPA 1: prevención).
-            # - temperature=0.2: respuestas más deterministas y repetibles.
-            # - response_mime_type="application/json": fuerza salida JSON
-            #   a nivel de API (no solo por prompt).
+            # 4.2) Configuración de generación (CAPA 1: prevención).
             generation_config = genai.types.GenerationConfig(
                 temperature=0.2,
                 top_p=0.9,
@@ -522,41 +512,42 @@ def call_gemini(
                 response_mime_type="application/json",
             )
 
-            # 3.3) Ejecutar la petición.
+            # 4.3) Ejecutar la llamada SÍNCRONA en un hilo de trabajo.
+            #      Esto libera el event loop de FastAPI (Fix 3 - performance).
             logger.info(
                 f"[AI SERVICE] Invocando modelo {model_id} "
-                f"(intento {attempt}/{max_retries})..."
+                f"(intento {attempt}/{max_retries}, timeout={timeout_seconds}s)..."
             )
-            response = model.generate_content(
+            response = await asyncio.to_thread(
+                model.generate_content,
                 prompt,
                 generation_config=generation_config,
+                request_options=request_options,
             )
 
-            # 3.4) Extraer la respuesta cruda.
+            # 4.4) Extraer la respuesta cruda.
             raw_text = response.text.strip()
 
-            # 3.5) Parsear con el parser robusto (CAPA 2: reparación).
+            # 4.5) Parsear con el parser robusto (CAPA 2: reparación).
             parsed_response, parse_error = _parse_gemini_response(raw_text)
 
             if parse_error:
-                # Si falló el parseo y quedan reintentos, reintentar.
                 if attempt < max_retries:
                     logger.warning(
                         f"[AI SERVICE] JSON malformado en intento {attempt}, "
                         f"reintentando..."
                     )
                     continue
-                # Último intento fallido: retornar error controlado.
                 logger.error(
                     f"[AI SERVICE] JSON inválido tras {max_retries} intentos: "
                     f"{parse_error}"
                 )
                 return None, parse_error
 
-            # 3.6) Validar y completar campos obligatorios.
+            # 4.6) Validar y completar campos obligatorios.
             parsed_response = _validate_analysis_fields(parsed_response)
 
-            # 3.7) Extraer metadatos de uso de tokens (control de costos).
+            # 4.7) Extraer metadatos de uso de tokens.
             usage_metadata = {}
             if hasattr(response, "usage_metadata") and response.usage_metadata:
                 usage_metadata = {
@@ -571,8 +562,7 @@ def call_gemini(
                     ),
                 }
 
-            # 3.8) Enriquecer la respuesta con metadatos del modelo.
-            #    Se persisten en save_ai_analysis para auditoría y costos.
+            # 4.8) Enriquecer la respuesta con metadatos del modelo.
             parsed_response["_metadata"] = {
                 "model_used": model_id,
                 "total_tokens": usage_metadata.get("total_tokens", 0),
@@ -586,9 +576,26 @@ def call_gemini(
             return parsed_response, None
 
         except Exception as e:
-            # Captura errores de red, auth, quota, timeout, etc.
-            logger.exception(f"[AI SERVICE] Error en intento {attempt}: {e}")
+            # Manejo específico de timeout.
+            error_type = type(e).__name__
+            is_timeout = any(
+                kw in error_type.lower()
+                for kw in ("timeout", "deadline", "timedout")
+            )
+            if is_timeout:
+                logger.warning(
+                    "[AI SERVICE] Timeout detectado en intento %d/%d tras %ds: %s",
+                    attempt, max_retries, timeout_seconds, e,
+                )
+            else:
+                logger.exception(f"[AI SERVICE] Error en intento {attempt}: {e}")
+
             if attempt == max_retries:
+                if is_timeout:
+                    return None, (
+                        f"Timeout al invocar Gemini tras {max_retries} intentos "
+                        f"({timeout_seconds}s por intento): {str(e)}"
+                    )
                 return None, f"Error al invocar Gemini tras {max_retries} intentos: {str(e)}"
 
     # Si se agotaron los reintentos sin éxito.
@@ -596,7 +603,7 @@ def call_gemini(
 
 
 # =============================================================================
-# SECCIÓN 4: Persistencia del Análisis (con normalización de enums)
+# SECCIÓN 4: Persistencia del Análisis (con normalización de enums y raw JSON)
 # =============================================================================
 def save_ai_analysis(
     db: Session,
@@ -606,39 +613,23 @@ def save_ai_analysis(
     """
     Persiste el análisis de IA en la tabla `ai_analyses` de PostgreSQL.
 
-    Cambios aplicados (fix enum prioritylevel):
-    - priority y analysis_type se normalizan a UPPER_SNAKE_CASE antes de
-      persistir, evitando psycopg2.errors.InvalidTextRepresentation.
-    - Se usa _normalize_enum_value() como puente Gemini(minúsculas) →
-      PostgreSQL(MAYÚSCULAS) con fallback seguro.
+    - Normaliza priority y analysis_type a UPPER_SNAKE_CASE.
+    - Normaliza raw_gemini_response a dict (Fix 1 - review PR).
+    - Usa _normalize_enum_value() como puente Gemini → PostgreSQL.
 
     Parámetros:
-        db: sesión activa de SQLAlchemy (inyectada por el router).
+        db: sesión activa de SQLAlchemy.
         reconciliation_result_id: ID del resultado de conciliación asociado.
-        gemini_response: diccionario con la respuesta parseada de Gemini
-            (debe incluir las claves: analysis_type, priority, explanation,
-            recommendation, summary, _metadata).
+        gemini_response: diccionario con la respuesta parseada de Gemini.
 
     Retorna:
-        Tupla (AIAnalysis, error):
-        - Éxito: (instancia persistida, None)
-        - Fallo: (None, mensaje de error)
-
-    Notas de diseño:
-        - Transacción atómica: si falla el commit, hace rollback.
-        - analyzed_at usa datetime.utcnow() para consistencia horaria.
+        Tupla (AIAnalysis, error).
     """
     try:
-        # 1) Extraer metadatos del modelo (inyectados por call_gemini).
+        # 1) Extraer metadatos del modelo.
         metadata = gemini_response.get("_metadata", {})
 
-        # 2) NORMALIZAR enums al formato de PostgreSQL (MAYÚSCULAS).
-        #    Fix del error: invalid input value for enum prioritylevel: "alta"
-        #
-        #    El enum 'prioritylevel' en PostgreSQL almacena:
-        #      'BAJA', 'MEDIA', 'ALTA', 'CRITICA' (todos en mayúsculas).
-        #    Gemini responde "alta" (minúsculas) porque el prompt lo pide así.
-        #    El normalizador convierte "alta" → "ALTA" con fallback a "MEDIA".
+        # 2) Normalizar enums al formato de PostgreSQL (MAYÚSCULAS).
         priority_normalized = _normalize_enum_value(
             gemini_response.get("priority"),
             allowed_values=PRIORITY_LEVELS,
@@ -650,21 +641,26 @@ def save_ai_analysis(
             default_value="UNMATCHED",
         )
 
-        # 3) Construir la instancia del modelo ORM con valores normalizados.
+        # 3) Normalizar raw_response a dict antes de persistir (Fix 1).
+        raw_response_normalized = _normalize_raw_response(
+            metadata.get("raw_response")
+        )
+
+        # 4) Construir la instancia del modelo ORM.
         analysis = AIAnalysis(
             reconciliation_result_id=reconciliation_result_id,
-            analysis_type=analysis_type_normalized,   # ← normalizado a MAYÚSCULAS
-            priority=priority_normalized,             # ← normalizado a MAYÚSCULAS (ALTA)
+            analysis_type=analysis_type_normalized,
+            priority=priority_normalized,
             explanation=gemini_response.get("explanation", ""),
             recommendation=gemini_response.get("recommendation", ""),
             summary=gemini_response.get("summary", ""),
-            raw_gemini_response=metadata.get("raw_response"),
+            raw_gemini_response=raw_response_normalized,
             model_used=metadata.get("model_used", settings.GEMINI_MODEL_NAME),
             tokens_used=metadata.get("total_tokens", 0),
             analyzed_at=datetime.utcnow(),
         )
 
-        # 4) Persistencia atómica: add → commit → refresh.
+        # 5) Persistencia atómica.
         db.add(analysis)
         db.commit()
         db.refresh(analysis)
@@ -678,26 +674,26 @@ def save_ai_analysis(
         return analysis, None
 
     except Exception as e:
-        # Rollback explícito para no dejar la sesión en estado inconsistente.
         db.rollback()
         logger.exception(f"[AI SERVICE] Error guardando análisis: {e}")
         return None, f"Error al persistir análisis de IA: {str(e)}"
 
 
 # =============================================================================
-# SECCIÓN 5: Orquestador Principal (Fachada)
+# SECCIÓN 5: Orquestador Principal (Fachada ASÍNCRONA)
 # =============================================================================
-def analyze_reconciliation(
+async def analyze_reconciliation(
     db: Session,
     reconciliation_result_id: int,
     reconciliation_data: Dict[str, Any],
 ) -> Tuple[Optional[AIAnalysis], Optional[str]]:
     """
-    Orquesta el flujo completo de análisis de IA:
-    construir prompt → invocar Gemini (con reintentos) → persistir resultado.
+    Orquesta el flujo completo de análisis de IA de forma asíncrona:
+    construir prompt → invocar Gemini (async + to_thread, reintentos, timeout)
+    → normalizar raw response → persistir resultado.
 
-    Esta es la función pública que deben invocar los routers. Es una fachada
-    (patrón Facade) que oculta la complejidad de los pasos internos.
+    Es una fachada (patrón Facade) que oculta la complejidad de los pasos
+    internos al router.
 
     Parámetros:
         db: sesión activa de SQLAlchemy.
@@ -705,23 +701,13 @@ def analyze_reconciliation(
         reconciliation_data: datos canónicos de la conciliación (dict).
 
     Retorna:
-        Tupla (AIAnalysis, error):
-        - Éxito: (instancia persistida con el análisis, None)
-        - Fallo: (None, mensaje de error descriptivo)
-
-    Ejemplo de uso en un router:
-        analysis, error = ai_service.analyze_reconciliation(
-            db, result_id, reconciliation_data
-        )
-        if error:
-            raise HTTPException(status_code=503, detail=error)
-        return analysis
+        Tupla (AIAnalysis, error).
     """
     # 1) Construir el prompt estructurado.
     prompt = build_analysis_prompt(reconciliation_data)
 
-    # 2) Invocar a Gemini (con reintentos automáticos).
-    gemini_response, error = call_gemini(prompt)
+    # 2) Invocar a Gemini (async, con reintentos y timeout).
+    gemini_response, error = await call_gemini(prompt)
     if error:
         return None, error
 

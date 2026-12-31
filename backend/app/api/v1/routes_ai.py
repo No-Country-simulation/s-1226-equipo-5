@@ -27,6 +27,13 @@
 #       * Se devuelve 404 (semántica correcta: recurso no encontrado)
 #         en lugar de 500 por violación de FK al persistir.
 #       * Se protege el flujo de conciliación de errores no manejados.
+#
+# Fix performance (concurrencia):
+#   - El endpoint POST /analyze se declara como `async def` y usa `await`
+#     sobre `ai_service.analyze_reconciliation(...)`, que internamente ejecuta
+#     la llamada bloqueante a Gemini con `asyncio.to_thread`. Así el event
+#     loop de FastAPI no se congela y otras peticiones (incluido /health)
+#     siguen respondiendo mientras Gemini procesa.
 # =============================================================================
 
 # =============================================================================
@@ -91,7 +98,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
         503: {"description": "Servicio de IA no disponible (error de Gemini o deshabilitado)."},
     },
 )
-def analyze_reconciliation(
+async def analyze_reconciliation(   # <-- async para no bloquear el event loop
     body: AIAnalysisRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -102,7 +109,7 @@ def analyze_reconciliation(
     Flujo:
     1. Verifica que el servicio de IA esté habilitado (feature flag).
     2. Pre-valida la existencia del reconciliation_result_id (Fix 3 - review).
-    3. Invoca ai_service.analyze_reconciliation con los datos recibidos.
+    3. Invoca ai_service.analyze_reconciliation (async) con los datos recibidos.
     4. Si el servicio retorna un error, lanza HTTP 503.
     5. Si tiene éxito, retorna el análisis persistido (HTTP 201).
 
@@ -112,6 +119,8 @@ def analyze_reconciliation(
     - El consumo de tokens se registra para control de costos.
     - Fix 3 (review PR): la pre-validación de FK evita gastar tokens en IDs
       inexistentes y devuelve 404 en lugar de 500 por violación de FK.
+    - Fix performance: al ser `async def` y usar `await`, el endpoint no
+      bloquea el event loop mientras Gemini responde.
     """
     # 1) Verificar que el servicio de IA esté habilitado globalmente.
     # Esto permite desactivar la IA en entornos de prueba o si se excede la cuota.
@@ -149,8 +158,10 @@ def analyze_reconciliation(
             ),
         )
 
-    # 2) Invocar el servicio de IA (patrón de tupla: resultado, error).
-    analysis, error = ai_service.analyze_reconciliation(
+    # 2) Invocar el servicio de IA (async, patrón de tupla: resultado, error).
+    #    El servicio ejecuta la llamada bloqueante a Gemini con asyncio.to_thread,
+    #    por lo que el event loop de FastAPI permanece libre.
+    analysis, error = await ai_service.analyze_reconciliation(
         db=db,
         reconciliation_result_id=body.reconciliation_result_id,
         reconciliation_data=body.reconciliation_data,
@@ -196,6 +207,11 @@ def get_analysis(
 
     Útil para que el frontend muestre el detalle de un análisis ya
     realizado en el dashboard de excepciones o vista de conciliación.
+
+    Nota de concurrencia:
+    - Este endpoint es síncrono (`def`), lo cual es correcto porque solo hace
+      una consulta rápida a PostgreSQL (no hay llamadas de red lentas).
+      FastAPI lo ejecuta en un threadpool, así que no bloquea el event loop.
     """
     # Importación local para evitar imports circulares si el modelo crece.
     # (Aunque en este caso no es estrictamente necesario, es buena práctica).
