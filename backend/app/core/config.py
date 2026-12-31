@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     # Nombre del modelo de Gemini a utilizar para el análisis financiero.
     # 'gemini-1.5-flash' es recomendado por su equilibrio entre velocidad, precisión y costo.
     # Alternativa: 'gemini-1.5-pro' para análisis de mayor complejidad.
-    GEMINI_MODEL_NAME: str = "gemini-2.0-flash"
+    GEMINI_MODEL_NAME: str = "gemini-3.8-flash"
 
     # Tiempo máximo de espera (timeout) en segundos para las peticiones a la API de Gemini.
     # Previene que el backend se bloquee indefinidamente si la API de Google responde lentamente.

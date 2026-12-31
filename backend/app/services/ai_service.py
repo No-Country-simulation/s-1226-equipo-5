@@ -465,7 +465,7 @@ ANALYSIS_TYPES: Set[str] = {
 async def call_gemini(
     prompt: str,
     model_name: Optional[str] = None,
-    max_retries: int = 2,
+    max_retries: int = 1,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Invoca la API de Gemini de forma ASÍNCRONA sin bloquear el event loop.
