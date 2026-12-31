@@ -18,6 +18,8 @@
 #      JSON gracias a `from_attributes = True` en la configuración.
 #   4. Separar esquemas de lectura (Read) de esquemas completos (ReadFull)
 #      para evitar exponer campos pesados (raw_gemini_response) en listados.
+#   5. Proveer esquemas específicos para el análisis de patrones en lote
+#      (BE 1 - Identificación de patrones).
 #
 # Convenciones del proyecto:
 #   - Heredan de BaseModel (Pydantic v2).
@@ -31,6 +33,9 @@
 #   - AIAnalysisRead: respuesta ligera para listados y dashboards.
 #   - AIAnalysisReadFull: respuesta completa con respuesta cruda de Gemini
 #     (útil para auditoría forense y depuración).
+#   - PatternAnalysisRequest / PatternFinding / PatternAnalysisResponse:
+#     contratos para el análisis de patrones recurrentes sobre un lote de
+#     resultados de conciliación.
 #
 # Nota sobre Pydantic v2 y namespaces protegidos:
 #   Pydantic v2 reserva el prefijo `model_` para atributos internos
@@ -46,8 +51,9 @@
 # datetime: para manejar marcas de tiempo (analyzed_at) en formato ISO 8601.
 from datetime import datetime
 
-# Optional: permite declarar campos que pueden ser None (null en JSON).
-from typing import Any, Dict, Optional
+# List, Optional: permiten declarar campos que pueden ser None (null en JSON)
+# y colecciones tipadas.
+from typing import Any, Dict, List, Optional
 
 # BaseModel: clase base de Pydantic para definir esquemas de datos validados.
 # Field: permite añadir metadatos (descripción, ejemplos, validaciones) a
@@ -344,6 +350,177 @@ class AIAnalysisListResponse(BaseModel):
     # Configuración de Pydantic v2 (model_config)
     # --------------------------------------------------------------------------
     # Por consistencia con los otros esquemas del módulo.
+    model_config = ConfigDict(
+        from_attributes=True,
+        protected_namespaces=(),
+    )
+
+
+# =============================================================================
+# SECCIÓN: Esquemas para análisis de patrones en lote (BE 1 - Patrones)
+# =============================================================================
+# Propósito:
+#   Definir los contratos de entrada/salida (Pydantic v2) para el endpoint
+#   POST /api/v1/ai/analyze-patterns, que analiza un lote de resultados de
+#   conciliación para detectar patrones recurrentes con Gemini.
+#
+# Diferencia con el análisis individual:
+#   - AIAnalysisRequest analiza UN caso (explicación + recomendación).
+#   - PatternAnalysisRequest analiza un LOTE de casos y devuelve hallazgos
+#     agrupados (patrones recurrentes) en una sola llamada a Gemini.
+#
+# Diseño:
+#   - PatternAnalysisRequest: lista de IDs de resultados a analizar (lote).
+#   - PatternFinding: un patrón detectado (tipo, descripción, evidencia,
+#     frecuencia, severidad y recomendación).
+#   - PatternAnalysisResponse: respuesta agregada con hallazgos + resumen +
+#     metadatos de costos/trazabilidad.
+# =============================================================================
+class PatternAnalysisRequest(BaseModel):
+    """
+    Solicitud de análisis de patrones sobre un lote de resultados.
+
+    Campos:
+        reconciliation_result_ids: Lista de IDs de `reconciliation_results`
+            a analizar en conjunto. Se exige al menos 1 y se acota a 100
+            para controlar el consumo de tokens y el tamaño del prompt.
+
+    Ejemplo de payload:
+        {
+            "reconciliation_result_ids": [1, 2, 3, 4, 5]
+        }
+    """
+
+    reconciliation_result_ids: List[int] = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description=(
+            "IDs de resultados de conciliación a analizar como lote. "
+            "Mínimo 1, máximo 100 para acotar consumo de tokens."
+        ),
+        examples=[[1, 2, 3, 4, 5]],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+
+class PatternFinding(BaseModel):
+    """
+    Un patrón recurrente detectado por la IA en el lote analizado.
+
+    Campos:
+        pattern_type: Categoría del patrón (ej. "FREQUENT_DELAY",
+            "CONSTANT_COMMISSION", "REPEATED_REFERENCE_ERROR").
+        description: Explicación legible del patrón detectado.
+        affected_references: Referencias (facturas, pagos, clientes) donde
+            se repite el patrón.
+        frequency: Número de casos del lote que exhiben el patrón (>= 1).
+        severity: Prioridad del patrón ("alta" | "media" | "baja").
+        recommendation: Acción correctiva sugerida para el analista.
+    """
+
+    pattern_type: str = Field(
+        ...,
+        description="Categoría del patrón detectado.",
+        examples=["FREQUENT_DELAY"],
+    )
+    description: str = Field(
+        ...,
+        description="Explicación legible del patrón detectado.",
+        examples=[
+            "Tres facturas del cliente ACME presentan pagos recibidos entre "
+            "5 y 8 días después de la fecha de vencimiento."
+        ],
+    )
+    affected_references: List[str] = Field(
+        default_factory=list,
+        description="Referencias afectadas (facturas, pagos, clientes).",
+        examples=[["FACT-0001", "FACT-0002", "FACT-0003"]],
+    )
+    frequency: int = Field(
+        default=1,
+        ge=1,
+        description="Cantidad de casos del lote que presentan el patrón.",
+        examples=[3],
+    )
+    severity: str = Field(
+        default="media",
+        description="Severidad del patrón: alta, media o baja.",
+        examples=["alta"],
+    )
+    recommendation: str = Field(
+        ...,
+        description="Acción correctiva sugerida para el analista.",
+        examples=[
+            "Revisar términos de crédito con el cliente ACME y considerar "
+            "cobro de intereses moratorios."
+        ],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        protected_namespaces=(),
+    )
+
+
+class PatternAnalysisResponse(BaseModel):
+    """
+    Respuesta del análisis de patrones en lote.
+
+    Campos:
+        total_cases_analyzed: Cantidad de resultados incluidos en el lote.
+        patterns: Lista de patrones recurrentes detectados.
+        summary: Resumen ejecutivo del análisis de lote.
+        model_used: Modelo de Gemini utilizado.
+        tokens_used: Tokens consumidos en la llamada (control de costos).
+        analyzed_at: Marca de tiempo UTC del análisis.
+
+    Ejemplo de respuesta:
+        {
+            "total_cases_analyzed": 5,
+            "patterns": [ ... ],
+            "summary": "Se detectaron 2 patrones recurrentes...",
+            "model_used": "gemini-3.8-flash",
+            "tokens_used": 1240,
+            "analyzed_at": "2026-12-31T15:30:00Z"
+        }
+    """
+
+    total_cases_analyzed: int = Field(
+        ...,
+        ge=1,
+        description="Cantidad de resultados de conciliación incluidos en el lote.",
+        examples=[5],
+    )
+    patterns: List[PatternFinding] = Field(
+        default_factory=list,
+        description="Lista de patrones recurrentes detectados en el lote.",
+    )
+    summary: str = Field(
+        default="",
+        description="Resumen ejecutivo del análisis de lote.",
+        examples=["Se detectaron 2 patrones recurrentes en los 5 casos analizados."],
+    )
+    model_used: str = Field(
+        default="",
+        description="Identificador del modelo de IA utilizado.",
+        examples=["gemini-3.8-flash"],
+    )
+    tokens_used: int = Field(
+        default=0,
+        ge=0,
+        description="Cantidad de tokens consumidos en la llamada.",
+        examples=[1240],
+    )
+    analyzed_at: Optional[datetime] = Field(
+        default=None,
+        description="Marca de tiempo UTC en que se realizó el análisis.",
+        examples=["2026-12-31T15:30:00Z"],
+    )
+
     model_config = ConfigDict(
         from_attributes=True,
         protected_namespaces=(),

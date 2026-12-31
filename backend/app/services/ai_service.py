@@ -13,6 +13,8 @@
 #   3. Parsear la respuesta del modelo a un esquema JSON válido (con fallback).
 #   4. Normalizar la respuesta cruda a dict antes de persistir (Fix 1 - review).
 #   5. Persistir el análisis en la tabla `ai_analyses` de PostgreSQL.
+#   6. Analizar lotes de resultados para detectar patrones recurrentes
+#      (BE 1 - Identificación de patrones).
 #
 # Convención de retorno:
 #   Las funciones públicas devuelven una tupla (resultado, error):
@@ -50,6 +52,8 @@
 #   - Este servicio es invocado por el endpoint POST /api/v1/ai/analyze.
 #   - También puede ser invocado por tareas en background (Celery/RQ) para
 #     análisis masivos de lotes de conciliación.
+#   - El endpoint POST /api/v1/ai/analyze-patterns usa analyze_patterns()
+#     para detectar patrones recurrentes sobre un lote de resultados.
 #
 # Fix crítico (enums PostgreSQL):
 #   - Los enums nativos de PostgreSQL (prioritylevel, reconciliationstatus,
@@ -94,8 +98,8 @@ import re
 # datetime: para marcar la hora exacta del análisis (UTC).
 from datetime import datetime
 
-# typing: para anotaciones de tipos (Tuple, Optional, Dict, Any, Set).
-from typing import Any, Dict, Optional, Set, Tuple
+# typing: para anotaciones de tipos (Tuple, Optional, Dict, Any, Set, List).
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 # google.generativeai: SDK oficial de Google para invocar modelos Gemini.
 import google.generativeai as genai
@@ -108,6 +112,10 @@ from app.core.config import settings
 
 # AIAnalysis: modelo ORM para persistir el análisis en la tabla `ai_analyses`.
 from app.models.ai_analysis import AIAnalysis
+
+# ReconciliationResult: modelo ORM del BE 2, usado por analyze_patterns()
+# para consultar el lote de resultados de conciliación a analizar.
+from app.models.reconciliation import ReconciliationResult
 
 # Logger del módulo: permite rastrear llamadas a Gemini en los logs.
 # Se usa el nombre del módulo para identificar fácilmente el origen.
@@ -254,21 +262,14 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # ------------------------------------------------------------------
     # Estrategia 1: Parse directo (caso ideal).
     # ------------------------------------------------------------------
-    # Si el modelo obedeció response_mime_type="application/json", la
-    # respuesta ya es JSON puro. Es el camino más barato y el más frecuente.
     try:
         return json.loads(raw_text), None
     except json.JSONDecodeError:
-        # No es JSON puro; continuar a estrategias de recuperación.
         pass
 
     # ------------------------------------------------------------------
     # Estrategia 2: Extraer JSON de bloques markdown (```json ... ```).
     # ------------------------------------------------------------------
-    # Algunos modelos añaden fences de markdown a pesar de las instrucciones.
-    # La regex usa re.DOTALL para que '.' también coincida con saltos de
-    # línea, y el cuantificador perezoso (.*?) para capturar el bloque más
-    # corto posible (evita capturar entre dos bloques separados).
     try:
         match = re.search(r'```(?:json)?\s*(.*?)\s*```', raw_text, re.DOTALL)
         if match:
@@ -279,10 +280,6 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # ------------------------------------------------------------------
     # Estrategia 3: Extraer el primer objeto JSON completo { ... }.
     # ------------------------------------------------------------------
-    # Útil cuando el modelo añade preámbulos o postámbulos conversacionales.
-    # La regex greedy (.* con DOTALL) captura desde la primera '{' hasta la
-    # última '}', eliminando texto humano alrededor. Si el JSON anidado está
-    # balanceado, este parseo es correcto.
     try:
         match = re.search(r'\{.*\}', raw_text, re.DOTALL)
         if match:
@@ -293,15 +290,10 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # ------------------------------------------------------------------
     # Estrategia 4: Reparación estructural (balancear llaves faltantes).
     # ------------------------------------------------------------------
-    # Caso típico: respuesta truncada por max_output_tokens, donde falta(n)
-    # la(s) llave(s) de cierre. Se cuentan llaves abiertas vs cerradas y se
-    # completan las faltantes al final del string.
     try:
         fixed = raw_text.strip()
-        # Contar llaves abiertas y cerradas para detectar desbalance.
         open_braces = fixed.count('{')
         close_braces = fixed.count('}')
-        # Completar llaves de cierre faltantes.
         if open_braces > close_braces:
             fixed += '}' * (open_braces - close_braces)
         return json.loads(fixed), None
@@ -311,8 +303,6 @@ def _parse_gemini_response(raw_text: str) -> Tuple[Optional[Dict[str, Any]], Opt
     # ------------------------------------------------------------------
     # Fallback final: ninguna estrategia funcionó.
     # ------------------------------------------------------------------
-    # Se retorna error con una muestra del texto (200 chars) para que el
-    # equipo pueda diagnosticar el patrón de fallo desde los logs.
     return None, f"Respuesta de Gemini no es JSON válido: {raw_text[:200]}"
 
 
@@ -324,10 +314,7 @@ def _normalize_raw_response(raw: Any) -> Optional[Dict[str, Any]]:
     Normaliza la respuesta cruda de Gemini a dict antes de persistir.
 
     Garantiza que la columna JSON (ai_analyses.raw_gemini_response) reciba
-    SIEMPRE un dict, nunca un string. Esto mantiene coherencia con:
-    - El modelo ORM: Column(JSON) → espera dict/list/escalar JSON.
-    - El schema AIAnalysisReadFull: tipado como Dict[str, Any].
-    - La auditoría forense: jsonb_typeof() en PostgreSQL retorna 'object'.
+    SIEMPRE un dict, nunca un string.
 
     Parámetros:
         raw: valor crudo devuelto por Gemini (dict, str, None u otro).
@@ -348,7 +335,6 @@ def _normalize_raw_response(raw: Any) -> Optional[Dict[str, Any]]:
         try:
             return json.loads(raw)
         except (json.JSONDecodeError, ValueError) as exc:
-            # No es JSON válido: envolver para no perder la respuesta cruda.
             logger.warning(
                 "[AI SERVICE] raw_response no es JSON válido; se envuelve "
                 "como texto auditable. Error: %s",
@@ -367,17 +353,12 @@ def _validate_analysis_fields(parsed: Dict[str, Any]) -> Dict[str, Any]:
     """
     Garantiza que la respuesta parseada contenga los campos obligatorios.
 
-    Aunque el prompt exige todos los campos, un LLM puede omitir alguno.
-    Esta función completa los faltantes con valores por defecto seguros,
-    evitando KeyError aguas abajo en save_ai_analysis.
-
     Parámetros:
         parsed: dict resultado del parser.
 
     Retorna:
         El mismo dict, enriquecido con valores por defecto donde faltaban campos.
     """
-    # Mapeo campo → valor por defecto (degradación elegante).
     defaults = {
         "analysis_type": "unmatched",
         "priority": "media",
@@ -458,6 +439,18 @@ ANALYSIS_TYPES: Set[str] = {
     "DISCREPANCY", "ANOMALY",
 }
 
+# Catálogo de tipos de patrón permitidos para el análisis de lotes
+# (BE 1 - Identificación de patrones).
+PATTERN_TYPES: Set[str] = {
+    "FREQUENT_DELAY",
+    "CONSTANT_COMMISSION",
+    "REPEATED_REFERENCE_ERROR",
+    "RECURRING_PARTIAL_PAYMENT",
+    "CURRENCY_PATTERN",
+    "DUPLICATE_PATTERN",
+    "OTHER",
+}
+
 
 # =============================================================================
 # SECCIÓN 3: Invocación a la API de Gemini (ASYNC + to_thread)
@@ -469,12 +462,6 @@ async def call_gemini(
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Invoca la API de Gemini de forma ASÍNCRONA sin bloquear el event loop.
-
-    La llamada subyacente `model.generate_content(...)` es síncrona y
-    bloqueante. Para no congelar el event loop de FastAPI, se ejecuta en un
-    hilo de trabajo mediante `asyncio.to_thread(...)`. De esta forma, otras
-    peticiones (incluido /health de Render) siguen respondiendo mientras
-    Gemini procesa la solicitud.
 
     Parámetros:
         prompt: texto del prompt estructurado.
@@ -513,7 +500,6 @@ async def call_gemini(
             )
 
             # 4.3) Ejecutar la llamada SÍNCRONA en un hilo de trabajo.
-            #      Esto libera el event loop de FastAPI (Fix 3 - performance).
             logger.info(
                 f"[AI SERVICE] Invocando modelo {model_id} "
                 f"(intento {attempt}/{max_retries}, timeout={timeout_seconds}s)..."
@@ -692,9 +678,6 @@ async def analyze_reconciliation(
     construir prompt → invocar Gemini (async + to_thread, reintentos, timeout)
     → normalizar raw response → persistir resultado.
 
-    Es una fachada (patrón Facade) que oculta la complejidad de los pasos
-    internos al router.
-
     Parámetros:
         db: sesión activa de SQLAlchemy.
         reconciliation_result_id: ID del resultado a analizar.
@@ -720,3 +703,223 @@ async def analyze_reconciliation(
 
     # 4) Retornar el análisis persistido.
     return analysis, None
+
+
+# =============================================================================
+# SECCIÓN 6: Análisis de patrones en lote (BE 1 - Identificación de patrones)
+# =============================================================================
+# Propósito:
+#   Analizar un lote de resultados de conciliación para detectar patrones
+#   recurrentes (clientes con retrasos frecuentes, diferencias constantes
+#   por comisiones, errores repetitivos en referencias, etc.) usando Gemini.
+#
+# Diferencia con analyze_reconciliation:
+#   - analyze_reconciliation analiza UN caso individual.
+#   - analyze_patterns analiza VARIOS casos en una sola llamada y devuelve
+#     hallazgos agrupados (patrones recurrentes), optimizando tokens.
+#
+# Estrategia de resiliencia:
+#   Reutiliza call_gemini (timeout, reintentos, parseo robusto, normalización
+#   de enums) y asyncio.to_thread para no bloquear el event loop.
+# =============================================================================
+def build_pattern_prompt(cases: List[Dict[str, Any]]) -> str:
+    """
+    Construye el prompt para análisis de patrones sobre un lote de casos.
+
+    Parámetros:
+        cases: lista de diccionarios con datos de cada resultado de
+            conciliación (id, moneda, diferencia, montos, referencias, etc.).
+
+    Retorna:
+        Prompt estructurado que instruye a Gemini a detectar patrones
+        recurrentes y devolver un JSON con la lista de hallazgos.
+    """
+    # Serializamos el lote a JSON legible para el modelo.
+    cases_json = json.dumps(cases, indent=2, ensure_ascii=False, default=str)
+
+    prompt = f"""
+Eres un analista financiero senior especializado en conciliación de pagos
+para una fintech B2B en LATAM. Se te entrega un LOTE de casos de
+conciliación (posibles discrepancias). Tu tarea es detectar PATRONES
+RECURRENTES entre ellos, no analizar cada caso por separado.
+
+LOTE DE CASOS ({len(cases)} registros):
+{cases_json}
+
+INSTRUCCIONES:
+1. Agrupa los casos por similitud: mismo cliente/referencia, mismo tipo de
+   diferencia, misma moneda, mismos montos recurrentes, retrasos repetidos,
+   comisiones constantes, errores repetitivos en referencias, etc.
+2. Identifica al menos los patrones más relevantes (si existen). Si no hay
+   recurrencia clara, devuelve una lista vacía y explícalo en el resumen.
+3. Para cada patrón indica:
+   - pattern_type: categoría del patrón.
+   - description: explicación legible del patrón.
+   - affected_references: referencias (facturas, pagos, clientes) afectadas.
+   - frequency: cuántos casos del lote presentan el patrón.
+   - severity: "alta" | "media" | "baja".
+   - recommendation: acción correctiva sugerida para el analista.
+
+FORMATO DE RESPUESTA (JSON estricto):
+{{
+  "patterns": [
+    {{
+      "pattern_type": "string",
+      "description": "string",
+      "affected_references": ["string"],
+      "frequency": 1,
+      "severity": "alta|media|baja",
+      "recommendation": "string"
+    }}
+  ],
+  "summary": "string"
+}}
+
+VALORES PERMITIDOS PARA pattern_type:
+"frequent_delay" | "constant_commission" | "repeated_reference_error" |
+"recurring_partial_payment" | "currency_pattern" | "duplicate_pattern" |
+"other"
+
+VALORES PERMITIDOS PARA severity:
+"alta" | "media" | "baja"
+
+REGLAS CRÍTICAS:
+- Responde ÚNICAMENTE con el JSON, sin texto adicional ni markdown.
+- No inventes casos que no estén en el lote.
+- Si un patrón afecta a varios casos, refléjalo en frequency y en
+  affected_references.
+- Sé conservador: si no hay evidencia suficiente, no reportes el patrón.
+"""
+    return prompt.strip()
+
+
+def _normalize_pattern_finding(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Normaliza un hallazgo de patrón devuelto por Gemini.
+
+    - Normaliza pattern_type y severity a UPPER_SNAKE_CASE.
+    - Asegura tipos correctos (frequency int, affected_references list).
+    - Aplica valores por defecto seguros si faltan campos.
+
+    Parámetros:
+        raw: diccionario crudo de un patrón devuelto por Gemini.
+
+    Retorna:
+        Diccionario normalizado listo para serializar en la respuesta.
+    """
+    # Normalizar pattern_type contra el catálogo PATTERN_TYPES.
+    pattern_type = _normalize_enum_value(
+        raw.get("pattern_type"),
+        allowed_values=PATTERN_TYPES,
+        default_value="OTHER",
+    )
+
+    # Normalizar severity reutilizando PRIORITY_LEVELS (BAJA, MEDIA, ALTA, CRITICA).
+    severity = _normalize_enum_value(
+        raw.get("severity"),
+        allowed_values=PRIORITY_LEVELS,
+        default_value="MEDIA",
+    )
+
+    # Asegurar que affected_references sea una lista de strings.
+    affected = raw.get("affected_references") or []
+    if not isinstance(affected, list):
+        affected = [str(affected)]
+
+    # Asegurar frequency entero >= 1.
+    try:
+        frequency = int(raw.get("frequency", 1))
+    except (TypeError, ValueError):
+        frequency = 1
+
+    return {
+        "pattern_type": pattern_type,
+        "description": str(raw.get("description", "")).strip(),
+        "affected_references": [str(x) for x in affected],
+        "frequency": max(1, frequency),
+        "severity": severity,
+        "recommendation": str(raw.get("recommendation", "")).strip(),
+    }
+
+
+async def analyze_patterns(
+    db: Session,
+    reconciliation_result_ids: List[int],
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """
+    Analiza un lote de resultados de conciliación para detectar patrones
+    recurrentes mediante Gemini.
+
+    Flujo:
+        1. Consulta en BD los `ReconciliationResult` solicitados.
+        2. Valida que existan; si no hay ninguno, retorna error controlado.
+        3. Construye el prompt de patrones con los datos del lote.
+        4. Invoca a Gemini (async + to_thread + timeout) vía call_gemini.
+        5. Normaliza los hallazgos y arma la respuesta agregada.
+
+    Parámetros:
+        db: sesión de SQLAlchemy.
+        reconciliation_result_ids: IDs de resultados a analizar en lote.
+
+    Retorna:
+        Tupla (dict_resultado, error):
+        - Éxito: ({"total_cases_analyzed", "patterns", "summary",
+                   "model_used", "tokens_used", "analyzed_at"}, None)
+        - Fallo: (None, mensaje de error)
+    """
+    # 1) Consultar los resultados solicitados (evita IDs inexistentes).
+    results = (
+        db.query(ReconciliationResult)
+        .filter(ReconciliationResult.id.in_(reconciliation_result_ids))
+        .all()
+    )
+    if not results:
+        return None, (
+            "No se encontraron resultados de conciliación para los IDs "
+            "proporcionados."
+        )
+
+    # 2) Serializar cada resultado a un dict plano para el prompt.
+    cases: List[Dict[str, Any]] = []
+    for r in results:
+        cases.append(
+            {
+                "id": r.id,
+                "status": getattr(r, "status", None),
+                "match_type": getattr(r, "match_type", None),
+                "difference": str(getattr(r, "difference", "")),
+                "currency": getattr(r, "currency", None),
+                "invoice_ref": getattr(r, "invoice_ref", None),
+                "payment_ref": getattr(r, "payment_ref", None),
+                "invoice_amount": str(getattr(r, "invoice_amount", "")),
+                "payment_amount": str(getattr(r, "payment_amount", "")),
+            }
+        )
+
+    # 3) Construir prompt de patrones.
+    prompt = build_pattern_prompt(cases)
+
+    # 4) Invocar a Gemini (reutiliza async + to_thread + timeout + reintentos).
+    gemini_response, error = await call_gemini(prompt)
+    if error:
+        return None, error
+
+    # 5) Extraer y normalizar hallazgos.
+    raw_patterns = gemini_response.get("patterns", []) or []
+    normalized_patterns = [
+        _normalize_pattern_finding(p)
+        for p in raw_patterns
+        if isinstance(p, dict)
+    ]
+
+    metadata = gemini_response.get("_metadata", {})
+
+    result = {
+        "total_cases_analyzed": len(results),
+        "patterns": normalized_patterns,
+        "summary": str(gemini_response.get("summary", "")).strip(),
+        "model_used": metadata.get("model_used", settings.GEMINI_MODEL_NAME),
+        "tokens_used": metadata.get("total_tokens", 0),
+        "analyzed_at": datetime.utcnow(),
+    }
+    return result, None
