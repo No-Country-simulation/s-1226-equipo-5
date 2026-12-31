@@ -19,6 +19,14 @@
 # Contexto BE 1 (Integración con Gemini):
 #   - POST /api/v1/ai/analyze: Invoca a Gemini para analizar un caso.
 #   - GET /api/v1/ai/analysis/{id}: Consulta un análisis previo por su ID.
+#
+# Fixes del review PR (BE 1):
+#   - Fix 3 (validación FK 404): se pre-valida la existencia de
+#     reconciliation_result_id ANTES de invocar a Gemini. Así:
+#       * No se gastan tokens en IDs inexistentes.
+#       * Se devuelve 404 (semántica correcta: recurso no encontrado)
+#         en lugar de 500 por violación de FK al persistir.
+#       * Se protege el flujo de conciliación de errores no manejados.
 # =============================================================================
 
 # =============================================================================
@@ -43,7 +51,11 @@ from app.core.config import settings
 # Modelos y esquemas:
 # - User: tipo de dato para el usuario autenticado.
 # - AIAnalysisRead, AIAnalysisRequest: contratos de entrada/salida (Pydantic).
+# - ReconciliationResult: modelo ORM del BE 2 (disponible tras el merge de
+#   development). Se usa para pre-validar la FK antes de gastar tokens de IA.
+#   Fix 3 (review PR): un id inexistente debe devolver 404, no 500.
 from app.models.user import User
+from app.models.reconciliation import ReconciliationResult
 from app.schemas.ai_analysis import AIAnalysisRead, AIAnalysisRequest
 
 # Servicio de IA: contiene la lógica de negocio (prompt, llamada a Gemini, persistencia).
@@ -75,6 +87,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
         400: {"description": "Datos de entrada inválidos o incompletos."},
         401: {"description": "No autenticado o token inválido/revocado."},
         403: {"description": "Usuario sin permisos suficientes."},
+        404: {"description": "Resultado de conciliación no encontrado."},
         503: {"description": "Servicio de IA no disponible (error de Gemini o deshabilitado)."},
     },
 )
@@ -88,14 +101,17 @@ def analyze_reconciliation(
 
     Flujo:
     1. Verifica que el servicio de IA esté habilitado (feature flag).
-    2. Invoca ai_service.analyze_reconciliation con los datos recibidos.
-    3. Si el servicio retorna un error, lanza HTTP 503.
-    4. Si tiene éxito, retorna el análisis persistido (HTTP 201).
+    2. Pre-valida la existencia del reconciliation_result_id (Fix 3 - review).
+    3. Invoca ai_service.analyze_reconciliation con los datos recibidos.
+    4. Si el servicio retorna un error, lanza HTTP 503.
+    5. Si tiene éxito, retorna el análisis persistido (HTTP 201).
 
     Notas de seguridad y diseño:
     - Solo usuarios autenticados pueden invocar este endpoint.
     - El análisis se persiste con trazabilidad completa en la tabla `ai_analyses`.
     - El consumo de tokens se registra para control de costos.
+    - Fix 3 (review PR): la pre-validación de FK evita gastar tokens en IDs
+      inexistentes y devuelve 404 en lugar de 500 por violación de FK.
     """
     # 1) Verificar que el servicio de IA esté habilitado globalmente.
     # Esto permite desactivar la IA en entornos de prueba o si se excede la cuota.
@@ -103,6 +119,34 @@ def analyze_reconciliation(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="El servicio de análisis de IA está temporalmente deshabilitado.",
+        )
+
+    # --------------------------------------------------------------------------
+    # FIX 3 (review PR): Pre-validación de integridad referencial.
+    # --------------------------------------------------------------------------
+    # Antes de invocar a Gemini (que consume tokens y tiempo) verificamos que
+    # el resultado de conciliación exista. Así:
+    #   - No gastamos API calls en un id inexistente.
+    #   - Devolvemos 404 controlado (semántica correcta: recurso no encontrado)
+    #     en lugar de un 500 por violación de FK al persistir.
+    #   - Protegemos el flujo de conciliación de errores no manejados.
+    #
+    # La consulta usa .first() sobre la PK (índice clusterizado) → O(1) en BD.
+    # No se carga el objeto completo, solo se verifica existencia (eficiente).
+    # --------------------------------------------------------------------------
+    exists = (
+        db.query(ReconciliationResult.id)
+        .filter(ReconciliationResult.id == body.reconciliation_result_id)
+        .first()
+    )
+    if exists is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"El resultado de conciliación con id="
+                f"{body.reconciliation_result_id} no existe. "
+                "Cree o ejecute la conciliación antes de solicitar análisis de IA."
+            ),
         )
 
     # 2) Invocar el servicio de IA (patrón de tupla: resultado, error).
