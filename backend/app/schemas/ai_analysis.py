@@ -20,6 +20,8 @@
 #      para evitar exponer campos pesados (raw_gemini_response) en listados.
 #   5. Proveer esquemas específicos para el análisis de patrones en lote
 #      (BE 1 - Identificación de patrones).
+#   6. Proveer esquemas para el resumen ejecutivo del proceso y la
+#      priorización de incidencias (BE 1 - Resúmenes y priorización).
 #
 # Convenciones del proyecto:
 #   - Heredan de BaseModel (Pydantic v2).
@@ -36,6 +38,9 @@
 #   - PatternAnalysisRequest / PatternFinding / PatternAnalysisResponse:
 #     contratos para el análisis de patrones recurrentes sobre un lote de
 #     resultados de conciliación.
+#   - PriorityBreakdown / TopIncident / ExecutiveSummaryResponse /
+#     IncidentListResponse: contratos para el resumen ejecutivo del proceso
+#     de conciliación y el listado de incidencias priorizadas.
 #
 # Nota sobre Pydantic v2 y namespaces protegidos:
 #   Pydantic v2 reserva el prefijo `model_` para atributos internos
@@ -48,7 +53,7 @@
 # =============================================================================
 # IMPORTS: dependencias necesarias
 # =============================================================================
-# datetime: para manejar marcas de tiempo (analyzed_at) en formato ISO 8601.
+# datetime: para manejar marcas de tiempo (analyzed_at, generated_at) en ISO 8601.
 from datetime import datetime
 
 # List, Optional: permiten declarar campos que pueden ser None (null en JSON)
@@ -519,6 +524,209 @@ class PatternAnalysisResponse(BaseModel):
         default=None,
         description="Marca de tiempo UTC en que se realizó el análisis.",
         examples=["2026-12-31T15:30:00Z"],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        protected_namespaces=(),
+    )
+
+
+# =============================================================================
+# SECCIÓN: Esquemas para resumen ejecutivo y priorización de incidencias
+# (BE 1 - Resúmenes y priorización de incidencias)
+# =============================================================================
+# Propósito:
+#   Definir los contratos de salida (Pydantic v2) para:
+#   1. GET /api/v1/ai/incidents: listado paginado de incidencias priorizadas
+#      por urgencia (prioridad), impacto (monto en riesgo) y fecha.
+#   2. GET /api/v1/ai/reconciliation-summary: resumen ejecutivo del proceso
+#      de conciliación con métricas agregadas, top de incidencias y texto
+#      generado por IA (con fallback determinístico).
+#
+# Diseño:
+#   - PriorityBreakdown: conteo por nivel de prioridad.
+#   - TopIncident: fila resumida de una incidencia priorizada.
+#   - ExecutiveSummaryResponse: respuesta del resumen ejecutivo global.
+#   - IncidentListResponse: respuesta paginada del listado priorizado.
+# =============================================================================
+class PriorityBreakdown(BaseModel):
+    """
+    Conteo de incidencias agrupadas por nivel de prioridad.
+
+    Se usa dentro de ExecutiveSummaryResponse para que operaciones vea
+    de un vistazo cuántas incidencias hay en cada nivel.
+    """
+
+    alta: int = Field(
+        default=0,
+        ge=0,
+        description="Cantidad de incidencias con prioridad ALTA.",
+        examples=[3],
+    )
+    media: int = Field(
+        default=0,
+        ge=0,
+        description="Cantidad de incidencias con prioridad MEDIA.",
+        examples=[7],
+    )
+    baja: int = Field(
+        default=0,
+        ge=0,
+        description="Cantidad de incidencias con prioridad BAJA.",
+        examples=[2],
+    )
+    critica: int = Field(
+        default=0,
+        ge=0,
+        description="Cantidad de incidencias con prioridad CRITICA.",
+        examples=[1],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+
+class TopIncident(BaseModel):
+    """
+    Incidencia priorizada para el resumen ejecutivo o listado.
+
+    Representa una fila resumida de una incidencia (análisis de IA +
+    resultado de conciliación asociado), con el monto en riesgo calculado
+    como el valor absoluto de la diferencia.
+    """
+
+    analysis_id: Optional[int] = Field(
+        default=None,
+        description="ID del análisis de IA asociado (si existe).",
+        examples=[42],
+    )
+    reconciliation_result_id: int = Field(
+        ...,
+        description="ID del resultado de conciliación asociado.",
+        examples=[15],
+    )
+    priority: Optional[str] = Field(
+        default=None,
+        description="Prioridad normalizada de la incidencia (ALTA/MEDIA/BAJA/CRITICA).",
+        examples=["ALTA"],
+    )
+    amount_at_risk: float = Field(
+        default=0.0,
+        description="Monto en riesgo (valor absoluto de la diferencia).",
+        examples=[1500.00],
+    )
+    currency: Optional[str] = Field(
+        default=None,
+        description="Moneda de la incidencia.",
+        examples=["MXN"],
+    )
+    summary: Optional[str] = Field(
+        default=None,
+        description="Resumen del caso generado por la IA.",
+        examples=["Pago parcial detectado. Diferencia de $1,500 MXN por revisar."],
+    )
+    analyzed_at: Optional[datetime] = Field(
+        default=None,
+        description="Marca de tiempo UTC del análisis.",
+        examples=["2026-12-31T15:30:00Z"],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        protected_namespaces=(),
+    )
+
+
+class ExecutiveSummaryResponse(BaseModel):
+    """
+    Resumen ejecutivo del proceso de conciliación.
+
+    Agrega métricas globales (totales, monto en riesgo, desglose por
+    prioridad), el top de incidencias priorizadas y un texto de resumen
+    ejecutivo para el equipo de operaciones.
+    """
+
+    total_incidents: int = Field(
+        ...,
+        ge=0,
+        description="Total de incidencias consideradas en el resumen.",
+        examples=[13],
+    )
+    by_priority: PriorityBreakdown = Field(
+        default_factory=PriorityBreakdown,
+        description="Conteo de incidencias por nivel de prioridad.",
+    )
+    total_amount_at_risk: float = Field(
+        default=0.0,
+        description="Monto total en riesgo (suma de diferencias absolutas).",
+        examples=[18500.50],
+    )
+    top_incidents: List[TopIncident] = Field(
+        default_factory=list,
+        description="Top de incidencias ordenadas por prioridad y monto.",
+    )
+    executive_summary: str = Field(
+        default="",
+        description="Texto de resumen ejecutivo del proceso de conciliación.",
+        examples=[
+            "Se analizaron 13 incidencias con un monto total en riesgo de "
+            "18500.5. La prioridad dominante es ALTA..."
+        ],
+    )
+    model_used: Optional[str] = Field(
+        default=None,
+        description="Modelo de IA usado para el texto de resumen (si aplica).",
+        examples=["gemini-3.8-flash"],
+    )
+    generated_at: datetime = Field(
+        ...,
+        description="Marca de tiempo UTC en que se generó el resumen.",
+        examples=["2026-12-31T18:30:37Z"],
+    )
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        protected_namespaces=(),
+    )
+
+
+class IncidentListResponse(BaseModel):
+    """
+    Respuesta paginada de incidencias priorizadas.
+
+    Se usa en GET /api/v1/ai/incidents para devolver las incidencias
+    ordenadas por prioridad + monto en riesgo + fecha de análisis.
+    """
+
+    items: List[TopIncident] = Field(
+        default_factory=list,
+        description="Incidencias en la página actual, ya ordenadas.",
+    )
+    total: int = Field(
+        ...,
+        ge=0,
+        description="Cantidad total de incidencias que coinciden con el filtro.",
+        examples=[13],
+    )
+    page: int = Field(
+        ...,
+        ge=1,
+        description="Número de página actual (1-indexed).",
+        examples=[1],
+    )
+    page_size: int = Field(
+        ...,
+        ge=1,
+        description="Cantidad de elementos por página.",
+        examples=[20],
+    )
+    total_pages: int = Field(
+        ...,
+        ge=0,
+        description="Cantidad total de páginas disponibles.",
+        examples=[1],
     )
 
     model_config = ConfigDict(
