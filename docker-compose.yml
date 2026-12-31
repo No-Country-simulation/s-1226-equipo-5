@@ -3,7 +3,7 @@
 # ==============================================================================
 # Propósito:
 #   Definir la infraestructura local del proyecto compuesta por:
-#     1. db  : Base de datos PostgreSQL 15 (persistente y con healthcheck).
+#     1. db  : Base de datos PostgreSQL 17 (persistente y con healthcheck).
 #     2. api : Backend FastAPI construido desde ./backend/Dockerfile.
 #
 # Las credenciales y variables sensibles se inyectan desde el archivo .env
@@ -19,7 +19,7 @@ services:
   # ============================================================================
   db:
     # Imagen oficial de PostgreSQL en su variante Alpine (ligera y estable).
-    image: postgres:15-alpine
+    image: postgres:17-alpine
 
     # Nombre fijo del contenedor para facilitar comandos `docker exec`.
     container_name: ai_financial_db

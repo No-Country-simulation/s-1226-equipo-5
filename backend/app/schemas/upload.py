@@ -16,9 +16,17 @@ class UploadStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class ValidationIssue(BaseModel):
+    field: str
+    error_code: str
+    message: str
+    original_value: Any = None
+
+
 class RowValidationError(BaseModel):
     row_number: int = Field(..., description="Fila exacta en el archivo Excel (considerando encabezado en fila 1)")
-    missing_fields: list[str]
+    missing_fields: list[str] = Field(default_factory=list)
+    issues: list[ValidationIssue] = Field(default_factory=list)
     raw_values: dict[str, Any] | None = None
 
 
