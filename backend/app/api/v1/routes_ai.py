@@ -4,8 +4,9 @@
 # =============================================================================
 # Propósito:
 #   Exponer endpoints HTTP para invocar el análisis de IA sobre resultados
-#   de conciliación y consultar análisis previos. Sigue el patrón del proyecto:
-#   routers delgados que delegan toda la lógica de negocio a los servicios.
+#   de conciliación, consultar análisis previos y detectar patrones
+#   recurrentes en lotes. Sigue el patrón del proyecto: routers delgados
+#   que delegan toda la lógica de negocio a los servicios.
 #
 # Seguridad:
 #   - Todos los endpoints requieren autenticación (JWT válido y no revocado).
@@ -19,6 +20,8 @@
 # Contexto BE 1 (Integración con Gemini):
 #   - POST /api/v1/ai/analyze: Invoca a Gemini para analizar un caso.
 #   - GET /api/v1/ai/analysis/{id}: Consulta un análisis previo por su ID.
+#   - POST /api/v1/ai/analyze-patterns: Detecta patrones recurrentes
+#     sobre un lote de resultados de conciliación (BE 1 - Patrones).
 #
 # Fixes del review PR (BE 1):
 #   - Fix 3 (validación FK 404): se pre-valida la existencia de
@@ -57,15 +60,23 @@ from app.core.config import settings
 
 # Modelos y esquemas:
 # - User: tipo de dato para el usuario autenticado.
-# - AIAnalysisRead, AIAnalysisRequest: contratos de entrada/salida (Pydantic).
+# - AIAnalysisRead, AIAnalysisRequest: contratos para el análisis individual.
+# - PatternAnalysisRequest, PatternAnalysisResponse: contratos para el
+#   análisis de patrones recurrentes en lote (BE 1 - Patrones).
 # - ReconciliationResult: modelo ORM del BE 2 (disponible tras el merge de
 #   development). Se usa para pre-validar la FK antes de gastar tokens de IA.
 #   Fix 3 (review PR): un id inexistente debe devolver 404, no 500.
 from app.models.user import User
 from app.models.reconciliation import ReconciliationResult
-from app.schemas.ai_analysis import AIAnalysisRead, AIAnalysisRequest
+from app.schemas.ai_analysis import (
+    AIAnalysisRead,
+    AIAnalysisRequest,
+    PatternAnalysisRequest,
+    PatternAnalysisResponse,
+)
 
-# Servicio de IA: contiene la lógica de negocio (prompt, llamada a Gemini, persistencia).
+# Servicio de IA: contiene la lógica de negocio (prompt, llamada a Gemini,
+# persistencia y análisis de patrones en lote).
 from app.services import ai_service
 
 # =============================================================================
@@ -77,7 +88,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
 
 # =============================================================================
-# ENDPOINT 1: Solicitar análisis de IA
+# ENDPOINT 1: Solicitar análisis de IA (caso individual)
 # =============================================================================
 @router.post(
     "/analyze",
@@ -229,3 +240,100 @@ def get_analysis(
 
     # 3) Retornar el análisis. Pydantic lo serializa a AIAnalysisRead.
     return analysis
+
+
+# =============================================================================
+# ENDPOINT 3: Detectar patrones recurrentes en lote (BE 1 - Patrones)
+# =============================================================================
+@router.post(
+    "/analyze-patterns",
+    response_model=PatternAnalysisResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Detectar patrones recurrentes en un lote de conciliaciones",
+    description=(
+        "Analiza un lote de resultados de conciliación con Google Gemini "
+        "para detectar patrones recurrentes (retrasos frecuentes, comisiones "
+        "constantes, errores repetitivos en referencias, etc.) y devuelve "
+        "hallazgos agrupados con recomendaciones."
+    ),
+    responses={
+        201: {"description": "Patrones analizados exitosamente."},
+        400: {"description": "Lote inválido o vacío."},
+        401: {"description": "No autenticado o token inválido/revocado."},
+        403: {"description": "Usuario sin permisos suficientes."},
+        404: {"description": "Ninguno de los IDs de conciliación existe."},
+        503: {"description": "Servicio de IA no disponible o cuota agotada."},
+    },
+)
+async def analyze_patterns_endpoint(
+    body: PatternAnalysisRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Endpoint para análisis de patrones recurrentes sobre un lote de resultados.
+
+    Flujo:
+    1. Verifica que el feature flag AI_ANALYSIS_ENABLED esté activo.
+    2. Valida que el lote no esté vacío (Pydantic ya exige min_length=1).
+    3. Pre-valida que al menos un ID del lote exista en BD (404 si ninguno),
+       evitando gastar tokens en un lote completamente inexistente.
+    4. Invoca ai_service.analyze_patterns (async, no bloquea el event loop).
+    5. Traduce errores de negocio a HTTP 503.
+    6. Devuelve PatternAnalysisResponse (201 Created).
+
+    Notas de seguridad y diseño:
+    - Requiere autenticación JWT válida (get_current_user).
+    - El lote se acota en el schema (máx. 100 IDs) para controlar tokens.
+    - No modifica el resultado determinístico del motor de conciliación:
+      solo lee los resultados y devuelve hallazgos agregados.
+    - Fix performance: al ser `async def` y usar `await`, no bloquea el
+      event loop mientras Gemini procesa el lote.
+    """
+    # 1) Verificar feature flag global de IA.
+    if not settings.AI_ANALYSIS_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El servicio de análisis de IA está temporalmente deshabilitado.",
+        )
+
+    # 2) Validación defensiva del lote (Pydantic ya exige min_length=1,
+    #    pero se mantiene por claridad y para devolver 400 explícito).
+    if not body.reconciliation_result_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Debe proporcionar al menos un reconciliation_result_id.",
+        )
+
+    # 3) Pre-validación de existencia de al menos un ID del lote.
+    #    Evita invocar a Gemini (y gastar tokens/tiempo) si ningún ID existe.
+    existing_count = (
+        db.query(ReconciliationResult.id)
+        .filter(ReconciliationResult.id.in_(body.reconciliation_result_ids))
+        .count()
+    )
+    if existing_count == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "Ninguno de los reconciliation_result_id proporcionados existe. "
+                "Ejecute la conciliación antes de solicitar análisis de patrones."
+            ),
+        )
+
+    # 4) Invocar el servicio de análisis de patrones (async, tupla resultado/error).
+    result, error = await ai_service.analyze_patterns(
+        db=db,
+        reconciliation_result_ids=body.reconciliation_result_ids,
+    )
+
+    # 5) Traducir error de negocio a HTTP 503 (Service Unavailable).
+    if error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Error al analizar patrones con IA: {error}",
+        )
+
+    # 6) Retornar la respuesta agregada de patrones.
+    #    FastAPI + Pydantic la serializan usando PatternAnalysisResponse.
+    return result
