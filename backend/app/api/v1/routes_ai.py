@@ -32,11 +32,11 @@
 #       * Se protege el flujo de conciliación de errores no manejados.
 #
 # Fix performance (concurrencia):
-#   - El endpoint POST /analyze se declara como `async def` y usa `await`
-#     sobre `ai_service.analyze_reconciliation(...)`, que internamente ejecuta
-#     la llamada bloqueante a Gemini con `asyncio.to_thread`. Así el event
-#     loop de FastAPI no se congela y otras peticiones (incluido /health)
-#     siguen respondiendo mientras Gemini procesa.
+#   - Los endpoints que invocan a Gemini se declaran como `async def` y usan
+#     `await` sobre funciones del servicio que internamente ejecutan la
+#     llamada bloqueante con `asyncio.to_thread`. Así el event loop de
+#     FastAPI no se congela y otras peticiones (incluido /health) siguen
+#     respondiendo mientras Gemini procesa.
 # =============================================================================
 
 # =============================================================================
@@ -88,6 +88,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
 
 # =============================================================================
+# ENDPOINT 1: Solicitar análisis de IA (caso individual)
 # ENDPOINT 1: Solicitar análisis de IA (caso individual)
 # =============================================================================
 @router.post(

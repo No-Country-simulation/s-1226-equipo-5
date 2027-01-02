@@ -95,7 +95,7 @@ import logging
 # Se usa en el parser robusto para recuperar JSON de respuestas con ruido.
 import re
 
-# datetime: para marcar la hora exacta del análisis (UTC).
+# datetime: para marcar la hora exacta del análisis (UTC) y del resumen ejecutivo.
 from datetime import datetime
 
 # typing: para anotaciones de tipos (Tuple, Optional, Dict, Any, Set, List).

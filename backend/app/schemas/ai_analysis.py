@@ -48,7 +48,7 @@
 # =============================================================================
 # IMPORTS: dependencias necesarias
 # =============================================================================
-# datetime: para manejar marcas de tiempo (analyzed_at) en formato ISO 8601.
+# datetime: para manejar marcas de tiempo (analyzed_at, generated_at) en ISO 8601.
 from datetime import datetime
 
 # List, Optional: permiten declarar campos que pueden ser None (null en JSON)
