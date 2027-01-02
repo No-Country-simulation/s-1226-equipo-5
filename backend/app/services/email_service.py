@@ -49,8 +49,7 @@ def send_reset_email(email: str, reset_link: str) -> None:
                     usuario debe abrir para definir una nueva contraseña.
 
     Comportamiento:
-        - Si `SMTP_USER` o `SMTP_PASSWORD` están vacíos (modo desarrollo),
-          registra e imprime el enlace con prefijo `[DEV EMAIL]` y retorna.
+        - Si faltan las credenciales SMTP, registra una advertencia y retorna.
         - Si están configurados, construye un `EmailMessage` y lo envía
           mediante `smtplib.SMTP` con STARTTLS (puerto 587 típicamente).
 
@@ -61,19 +60,8 @@ def send_reset_email(email: str, reset_link: str) -> None:
         - El token del enlace tiene vigencia corta controlada por
           `PasswordResetToken.expires_at` (1 hora por defecto).
     """
-    # -------------------------------------------------------------------------
-    # 1) Modo desarrollo: sin credenciales SMTP -> registrar/imprimir enlace.
-    #    Se usa tanto `print` como `logger.info` para garantizar visibilidad
-    #    en la consola de Docker aunque el logger no esté bien configurado.
-    # -------------------------------------------------------------------------
     if not settings.SMTP_USER or not settings.SMTP_PASSWORD:
-        mensaje_dev = (
-            f"[DEV EMAIL] Para: {email} | Enlace de recuperación: {reset_link}"
-        )
-        # Visible siempre en stdout (docker logs)
-        print(mensaje_dev)
-        # Registro estructurado para filtros/archivos de log
-        logger.info(mensaje_dev)
+        logger.warning("SMTP no está configurado. No se envió el enlace de recuperación.")
         return
 
     # -------------------------------------------------------------------------

@@ -30,6 +30,7 @@ Arquitectura de seguridad:
 """
 
 import hashlib
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -229,16 +230,8 @@ def forgot_password(db: Session, email: str):
     db.add(reset)
     db.commit()
 
-    # 6) Log de depuración visible en la consola del contenedor.
-    #    Permite verificar que el usuario existe y que se generó el token,
-    #    independientemente de si el envío SMTP está configurado o no.
-    #    ⚠️ En producción, este log debe eliminarse o reducirse a nivel INFO.
-    print(f"[DEBUG] Generando reset para {email} -> {raw_token}")
-
-    # 7) Envío del enlace con el token en texto plano.
-    #    El frontend lo consumirá para invocar el endpoint de reset.
-    #    En desarrollo, el email se imprime en consola (ver email_service.py).
-    send_reset_email(email, f"http://localhost:3000/reset?token={raw_token}")
+    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    send_reset_email(email, f"{frontend_url}/reset?token={raw_token}")
 
 
 # =============================================================================

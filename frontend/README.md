@@ -113,3 +113,11 @@ npm run start
 | Procesar dos fuentes válidas | Resultados, indicadores y reportes se actualizan con el lote local. |
 
 La compilación descarga las fuentes configuradas con `next/font`. Ejecuta `npm run start` después de compilar y revisa la URL que Next.js imprime si el puerto predeterminado está ocupado.
+
+## 7. Despliegue en Vercel
+
+El `vercel.json` de la raíz define Next.js y FastAPI como servicios del mismo proyecto. Importa o vincula el repositorio desde la raíz. Las rutas `/api/` y `/health` llegan a FastAPI y la interfaz usa el mismo dominio. Puedes configurar `NEXT_PUBLIC_API_URL=/` explícitamente en Vercel.
+
+Configura `DATABASE_URL` con una conexión externa de PostgreSQL y `SECRET_KEY` con una clave de al menos 32 caracteres en las variables privadas del proyecto. Conserva la base existente si quieres conservar sus cuentas. Define `FRONTEND_URL` con el dominio público y configura SMTP para enviar enlaces de recuperación. Revisa las migraciones de Alembic del backend antes de conectar una base existente a otro entorno.
+
+Antes de promover el despliegue, revisa `/health`, abre `/login` e inicia sesión con una cuenta de prueba de ese entorno. Comprueba el perfil y el cierre de sesión.

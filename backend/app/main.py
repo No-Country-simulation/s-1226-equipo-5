@@ -156,5 +156,5 @@ def health_check():
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return {"status": "ok", "database": "connected"}
-    except Exception as e:
-        return {"status": "degraded", "database": "error", "detail": str(e)}
+    except Exception:
+        return {"status": "degraded", "database": "error"}

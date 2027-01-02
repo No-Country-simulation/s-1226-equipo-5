@@ -11,7 +11,7 @@ export async function apiRequest(path: string | undefined, options: RequestInit 
   if (!base || !path?.startsWith("/") || path.startsWith("//") || /[\\?#]/.test(path)) throw new ApiError("configuration");
   let url: URL;
   try {
-    const root = new URL(base);
+    const root = new URL(base === "/" ? window.location.origin : base);
     if (!["http:", "https:"].includes(root.protocol) || root.username || root.password || root.search || root.hash) {
       throw new ApiError("configuration");
     }
