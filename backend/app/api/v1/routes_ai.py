@@ -4,10 +4,9 @@
 # =============================================================================
 # Propósito:
 #   Exponer endpoints HTTP para invocar el análisis de IA sobre resultados
-#   de conciliación, consultar análisis previos, detectar patrones
-#   recurrentes en lotes y generar el resumen ejecutivo / priorización
-#   de incidencias. Sigue el patrón del proyecto: routers delgados que
-#   delegan toda la lógica de negocio a los servicios.
+#   de conciliación, consultar análisis previos y detectar patrones
+#   recurrentes en lotes. Sigue el patrón del proyecto: routers delgados
+#   que delegan toda la lógica de negocio a los servicios.
 #
 # Seguridad:
 #   - Todos los endpoints requieren autenticación (JWT válido y no revocado).
@@ -23,10 +22,6 @@
 #   - GET /api/v1/ai/analysis/{id}: Consulta un análisis previo por su ID.
 #   - POST /api/v1/ai/analyze-patterns: Detecta patrones recurrentes
 #     sobre un lote de resultados de conciliación (BE 1 - Patrones).
-#   - GET /api/v1/ai/incidents: Listado paginado de incidencias priorizadas
-#     por prioridad + monto en riesgo + urgencia (BE 1 - Priorización).
-#   - GET /api/v1/ai/reconciliation-summary: Resumen ejecutivo del proceso
-#     de conciliación (BE 1 - Resúmenes).
 #
 # Fixes del review PR (BE 1):
 #   - Fix 3 (validación FK 404): se pre-valida la existencia de
@@ -68,9 +63,6 @@ from app.core.config import settings
 # - AIAnalysisRead, AIAnalysisRequest: contratos para el análisis individual.
 # - PatternAnalysisRequest, PatternAnalysisResponse: contratos para el
 #   análisis de patrones recurrentes en lote (BE 1 - Patrones).
-# - ExecutiveSummaryResponse, IncidentListResponse: contratos para el
-#   resumen ejecutivo y el listado de incidencias priorizadas
-#   (BE 1 - Resúmenes y priorización).
 # - ReconciliationResult: modelo ORM del BE 2 (disponible tras el merge de
 #   development). Se usa para pre-validar la FK antes de gastar tokens de IA.
 #   Fix 3 (review PR): un id inexistente debe devolver 404, no 500.
@@ -81,12 +73,10 @@ from app.schemas.ai_analysis import (
     AIAnalysisRequest,
     PatternAnalysisRequest,
     PatternAnalysisResponse,
-    ExecutiveSummaryResponse,
-    IncidentListResponse,
 )
 
 # Servicio de IA: contiene la lógica de negocio (prompt, llamada a Gemini,
-# persistencia, análisis de patrones en lote, priorización y resumen ejecutivo).
+# persistencia y análisis de patrones en lote).
 from app.services import ai_service
 
 # =============================================================================
@@ -98,6 +88,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
 
 # =============================================================================
+# ENDPOINT 1: Solicitar análisis de IA (caso individual)
 # ENDPOINT 1: Solicitar análisis de IA (caso individual)
 # =============================================================================
 @router.post(
@@ -346,133 +337,4 @@ async def analyze_patterns_endpoint(
 
     # 6) Retornar la respuesta agregada de patrones.
     #    FastAPI + Pydantic la serializan usando PatternAnalysisResponse.
-    return result
-
-
-# =============================================================================
-# ENDPOINT 4: Listado de incidencias priorizadas (BE 1 - Priorización)
-# =============================================================================
-@router.get(
-    "/incidents",
-    response_model=IncidentListResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Listar incidencias priorizadas",
-    description=(
-        "Devuelve las incidencias de conciliación analizadas por IA, "
-        "ordenadas por prioridad (CRITICA > ALTA > MEDIA > BAJA), monto en "
-        "riesgo y fecha de análisis. Soporta paginación y filtro opcional "
-        "por prioridad."
-    ),
-    responses={
-        200: {"description": "Listado paginado de incidencias priorizadas."},
-        400: {"description": "Parámetros de paginación inválidos."},
-        401: {"description": "No autenticado o token inválido/revocado."},
-        503: {"description": "Error al consultar las incidencias."},
-    },
-)
-def list_incidents(
-    page: int = 1,
-    page_size: int = 20,
-    priority: str | None = None,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Lista incidencias priorizadas para revisión del equipo de operaciones.
-
-    Query params:
-        - page: página (1-indexed, default 1).
-        - page_size: elementos por página (default 20, máx 100).
-        - priority: filtro opcional (ALTA|MEDIA|BAJA|CRITICA).
-
-    La lógica de ordenamiento y agregación vive en
-    ai_service.list_prioritized_incidents.
-
-    Nota de concurrencia:
-    - Este endpoint es síncrono (`def`) porque solo consulta BD y ordena en
-      memoria; no llama a Gemini. FastAPI lo ejecuta en threadpool.
-    """
-    # Validaciones básicas de paginación.
-    if page < 1 or page_size < 1 or page_size > 100:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Parámetros de paginación inválidos (page>=1, 1<=page_size<=100).",
-        )
-
-    result, error = ai_service.list_prioritized_incidents(
-        db=db,
-        page=page,
-        page_size=page_size,
-        priority=priority,
-    )
-    if error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Error al listar incidencias: {error}",
-        )
-
-    return result
-
-
-# =============================================================================
-# ENDPOINT 5: Resumen ejecutivo del proceso de conciliación (BE 1 - Resúmenes)
-# =============================================================================
-@router.get(
-    "/reconciliation-summary",
-    response_model=ExecutiveSummaryResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Resumen ejecutivo del proceso de conciliación",
-    description=(
-        "Genera un resumen ejecutivo del proceso de conciliación: totales, "
-        "desglose por prioridad, monto total en riesgo, top de incidencias "
-        "priorizadas y texto de resumen (IA con fallback determinístico)."
-    ),
-    responses={
-        200: {"description": "Resumen ejecutivo generado."},
-        400: {"description": "Parámetro top_n inválido."},
-        401: {"description": "No autenticado o token inválido/revocado."},
-        503: {"description": "Error generando el resumen."},
-    },
-)
-async def get_reconciliation_summary(
-    top_n: int = 5,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Genera el resumen ejecutivo del proceso de conciliación.
-
-    Query params:
-        - top_n: cantidad de incidencias destacadas en el top (default 5, rango 1-50).
-
-    El resumen incluye:
-        - total de incidencias analizadas,
-        - desglose por prioridad (alta/media/baja/critica),
-        - monto total en riesgo,
-        - top N incidencias ordenadas por prioridad + monto + fecha,
-        - texto de resumen ejecutivo (Gemini o fallback determinístico).
-
-    Nota de concurrencia:
-    - Es `async def` porque puede invocar a Gemini (vía ai_service) para
-      generar el texto del resumen. La llamada bloqueante se ejecuta con
-      asyncio.to_thread dentro del servicio, liberando el event loop.
-    - Si Gemini falla o la cuota está agotada, el servicio devuelve un texto
-      determinístico de fallback y el endpoint responde igualmente 200.
-    """
-    if top_n < 1 or top_n > 50:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="top_n debe estar entre 1 y 50.",
-        )
-
-    result, error = await ai_service.build_executive_summary(
-        db=db,
-        top_n=top_n,
-    )
-    if error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Error al generar resumen ejecutivo: {error}",
-        )
-
     return result
