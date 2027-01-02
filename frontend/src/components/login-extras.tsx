@@ -66,7 +66,7 @@ export function LoginCarousel() {
     <section className="login-carousel" aria-label={t("Funciones de AI Financial")} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <button type="button" className="login-carousel-image" onClick={() => setPlayback(!playing)} aria-label={t(playing ? "Pausar carrusel" : "Reproducir carrusel")}>
         {slides.map(({ image }, index) => (
-          <Image key={image} src={image} alt="" fill sizes="(max-width: 780px) 100vw, 550px" className={index === active ? "is-current" : undefined} />
+          <Image key={image} src={image} alt="" fill unoptimized className={index === active ? "is-current" : undefined} />
         ))}
       </button>
       <div className="login-carousel-copy" aria-live={playing ? "off" : "polite"}>
